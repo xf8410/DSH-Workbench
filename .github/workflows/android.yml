@@ -5,9 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified main build to workbench-latest
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+# A verification commit builds and checks exactly like main, but does not write a release or
+# replace the ci-build / ci-notes branches. PRs and ordinary manual runs are also read-only.
+env:
+  WRITE_RESULTS: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && !contains(github.event.head_commit.message, '[verify only]')) || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
 
 concurrency:
   group: android-${{ github.ref }}
@@ -44,7 +54,6 @@ jobs:
       - name: Fetch verified native runtime
         env:
           JNI_DIR: ${{ github.workspace }}/toolchains/out/jniLibs
-          # gh 用 API 下载 release 资产：带上令牌才不会被匿名限流（403）打红构建。
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash native/prebuilt.sh fetch
 
@@ -71,13 +80,12 @@ jobs:
             -Pdsh.engineOut=${{ github.workspace }}/toolchains/out/engine \
             --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-assemble.log"
 
-      # AGP 在 minSdk ≥ 24 时丢 v1 签名（某些安装器只认 META-INF），这里补齐 v1 + v2 + v3。
       - name: Re-sign for v1 + v2 + v3
         shell: bash
         run: bash tools/resign-apk.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Record build failure notes
-        if: failure()
+        if: failure() && env.WRITE_RESULTS == 'true'
         shell: bash
         run: |
           mkdir -p ci
@@ -123,36 +131,27 @@ jobs:
           unzip -p "$apk" assets/engine.zip > "$RUNNER_TEMP/engine.zip"
           unzip -t "$RUNNER_TEMP/engine.zip" >/dev/null
 
-      # 签名固定（signature pinning）断言：APK 的证书必须与仓库 keystore 的证书逐字节一致。
-      # 任何一个环节悄悄换了 keystore / 关了 v2/v3 签名，这里就红，而不是等用户装不上才发现。
       - name: Assert fixed signature
         shell: bash
         run: |
+          set -euo pipefail
           apk=app/build/outputs/apk/release/app-release.apk
-          APKSIGNER="$(command -v apksigner || true)"
-          if [ -z "$APKSIGNER" ]; then APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | tail -n 1)"; fi
-          test -n "$APKSIGNER"
-          WANT="$(bash gradlew -q :app:printSigningCert | sed -n 's/^signing.certSha256=//p' | head -1)"
-          # verify 的报告是"本次用哪个方案验过"，默认从 Manifest 的 minSdk(29) 起算，v3 一过就不再验 v1/v2，
-          # 所以必须显式给 --min-sdk-version 21，才能看到 v1/v2 是否真的写进了包里。
-          "$APKSIGNER" verify -v --print-certs --min-sdk-version 21 "$apk" > "$RUNNER_TEMP/apk-certs.txt" 2>&1 || true
-          GOT="$(sed -nE 's/^.*certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
-          if [ -z "$GOT" ]; then echo "apksigner 没有给出证书摘要，原始输出：" >&2; cat "$RUNNER_TEMP/apk-certs.txt" >&2; fi
-          WANT_N="$(printf %s "$WANT" | tr -d ':' | tr 'A-Z' 'a-z')"
-          GOT_N="$(printf %s "$GOT" | tr -d ':' | tr 'A-Z' 'a-z')"
-          echo "keystore: $WANT_N"
-          echo "apk:      $GOT_N"
-          if [ -z "$WANT_N" ] || [ -z "$GOT_N" ] || [ "$WANT_N" != "$GOT_N" ]; then
-            echo "签名漂移：APK 证书与固定 keystore 不一致" >&2
-            exit 1
-          fi
-          for scheme in "v1 scheme (JAR signing): true" "v2 scheme (APK Signature Scheme v2): true" "v3 scheme (APK Signature Scheme v3): true"; do
-            grep -Fq "$scheme" "$RUNNER_TEMP/apk-certs.txt" || { echo "缺少 $scheme" >&2; cat "$RUNNER_TEMP/apk-certs.txt" >&2; exit 1; }
+          signer="$(command -v apksigner || ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)"
+          want="$(bash gradlew -q :app:printSigningCert | sed -n 's/^signing.certSha256=//p' | tr -d ':' | tr 'A-F' 'a-f')"
+          printf 'keystore: %s\n' "$want"
+          test "$want" = e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae
+          printf '%s\n' "$signer" > "$RUNNER_TEMP/apksigner-path"
+          printf '%s\n' "$want" > "$RUNNER_TEMP/signing-pin"
+          "$signer" verify -v --print-certs --min-sdk-version 21 "$apk" > "$RUNNER_TEMP/apk-certs.txt"
+          got="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/apk-certs.txt" | tr -d ':' | tr 'A-F' 'a-f')"
+          printf 'apk: %s\n' "$got"
+          test "$want" = "$got"
+          for scheme in 'v1 scheme (JAR signing): true' 'v2 scheme (APK Signature Scheme v2): true' 'v3 scheme (APK Signature Scheme v3): true'; do
+            grep -F "$scheme" "$RUNNER_TEMP/apk-certs.txt"
           done
-          grep -E 'Verified using v[123] scheme' "$RUNNER_TEMP/apk-certs.txt" | sort -u
 
       - name: Record build info
-        if: success()
+        if: success() && env.WRITE_RESULTS == 'true'
         shell: bash
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
@@ -161,13 +160,7 @@ jobs:
             echo "# build ok：run ${{ github.run_id }} sha ${{ github.sha }}"
             echo '```'
             ls -l "$apk"
-            APKSIGNER="$(command -v apksigner || true)"
-            if [ -z "$APKSIGNER" ]; then APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | tail -n 1)"; fi
-            if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-              "$APKSIGNER" verify --print-certs "$apk" || true
-            else
-              echo "apksigner not found"
-            fi
+            cat "$RUNNER_TEMP/apk-certs.txt"
             echo '```'
           } > ci/last-build.md
           git config user.name "dsh-ci"
@@ -178,7 +171,7 @@ jobs:
           git push -f origin ci-build || true
 
       - name: Publish APK to prerelease
-        if: success()
+        if: success() && env.WRITE_RESULTS == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -187,7 +180,7 @@ jobs:
           gh release view workbench-latest >/dev/null 2>&1 || gh release create workbench-latest \
             --prerelease \
             --title "CI 构建的安装包（固定签名）" \
-            --notes "main 每次构建覆盖此资产：dsh-workbench.apk。安装包是 release 版，固定签名（CN=Hualuo RepoTool），以后可直接覆盖升级。"
+            --notes "main 每次发布覆盖此资产：dsh-workbench.apk。安装包是 release 版，固定签名（CN=Hualuo RepoTool）。"
           gh release upload workbench-latest "$RUNNER_TEMP/dsh-workbench.apk" --clobber
 
       - name: Upload APK
@@ -197,25 +190,27 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      # 双开包：同一份源码、同一个固定签名，只换 applicationId，让第二个实例与主包并存。
-      # 包名默认 io.github.jackwener.dsh.dual，可用仓库变量 DSH_DUAL_APP_ID 覆盖
-      # （与手机上已装的第三方克隆签名冲突时，换名并存是唯一不丢数据的办法）。
-      # 主包已经发布完才跑这一步：assembleRelease 会覆盖同一路径的 app-release.apk。
       - name: Assemble dual APK (io.github.jackwener.dsh.dual)
         shell: bash
+        env:
+          DUAL_ID: ${{ vars.DSH_DUAL_APP_ID || 'io.github.jackwener.dsh.dual' }}
         run: |
-          set -o pipefail
-          bash gradlew :app:assembleRelease \
-            -Pdsh.applicationId=${{ vars.DSH_DUAL_APP_ID || 'io.github.jackwener.dsh.dual' }} \
+          set -euo pipefail
+          bash gradlew :app:assembleRelease "-Pdsh.applicationId=$DUAL_ID" \
             -Pdsh.nativeOut=${{ github.workspace }}/toolchains/out/jniLibs \
             -Pdsh.engineOut=${{ github.workspace }}/toolchains/out/engine \
             --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-dual.log"
           bash tools/resign-apk.sh app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/dsh-workbench-dual.apk"
-          ls -l "$RUNNER_TEMP/dsh-workbench-dual.apk"
+          "$(cat "$RUNNER_TEMP/apksigner-path")" verify -v --print-certs --min-sdk-version 21 "$RUNNER_TEMP/dsh-workbench-dual.apk" > "$RUNNER_TEMP/dual-certs.txt"
+          got="$(sed -nE 's/^Signer #1 certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/dual-certs.txt" | tr -d ':' | tr 'A-F' 'a-f')"
+          test "$got" = "$(cat "$RUNNER_TEMP/signing-pin")"
+          for scheme in 'v1 scheme (JAR signing): true' 'v2 scheme (APK Signature Scheme v2): true' 'v3 scheme (APK Signature Scheme v3): true'; do
+            grep -F "$scheme" "$RUNNER_TEMP/dual-certs.txt"
+          done
 
       - name: Publish dual APK to prerelease
-        if: success()
+        if: success() && env.WRITE_RESULTS == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -253,7 +248,6 @@ jobs:
       - name: Fetch verified native runtime
         env:
           JNI_DIR: ${{ github.workspace }}/toolchains/out/jniLibs
-          # gh 用 API 下载 release 资产：带上令牌才不会被匿名限流（403）打红构建。
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash native/prebuilt.sh fetch
 
@@ -267,20 +261,38 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          bash gradlew :app:testDebugUnitTest \
+          cat > "$RUNNER_TEMP/app-test-log.gradle" <<'GRADLE'
+          allprojects {
+            tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+              testLogging { events 'started', 'skipped', 'failed'; exceptionFormat 'full' }
+            }
+          }
+          GRADLE
+          bash gradlew :app:testDebugUnitTest -I "$RUNNER_TEMP/app-test-log.gradle" --console=plain \
             -Pdsh.nativeOut=${{ github.workspace }}/toolchains/out/jniLibs \
             -Pdsh.engineOut=${{ github.workspace }}/toolchains/out/engine \
             --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-app-tests.log"
 
+      - name: Keep test reports and the last started test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-diagnostics
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/gradle-app-tests.log
+            app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+
       - name: Record app test failure notes
-        if: failure()
+        if: failure() && env.WRITE_RESULTS == 'true'
         shell: bash
         run: |
           mkdir -p ci
           {
             echo "# app-tests failure：run ${{ github.run_id }} sha ${{ github.sha }}"
             echo '```'
-            grep -aE '^(e: |error:|FAILURE:|> Task .*FAILED)|FAILED$|AssertionError|Expected:|Caused by|> Task :app:test' "$RUNNER_TEMP/gradle-app-tests.log" \
+            grep -aE '^(e: |error:|FAILURE:|> Task .*FAILED)|FAILED$|STARTED$|AssertionError|Expected:|Caused by|> Task :app:test' "$RUNNER_TEMP/gradle-app-tests.log" \
               | tail -n 10 | cut -c1-130 || true
             echo '```'
             tail -c 1400 "$RUNNER_TEMP/gradle-app-tests.log" || true
