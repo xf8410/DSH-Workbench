@@ -34,7 +34,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 "$ZIPALIGN" -f -p 4 "$apk" "$work/aligned.apk"
 # --min-sdk-version 21 是关键：apksigner 按"最低支持版本"决定要不要吐 v1/v2 签名块，
 # 只看 APK 自己的 minSdk(29) 它会认为 v1 多余而跳过；对签名参数声明 21 才会三种方案都写。
-"$APKSIGNER" -v sign \
+"$APKSIGNER" sign -v \
   --ks "$KS" --ks-pass "pass:$KS_PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEY_PASS" \
   --min-sdk-version 21 \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
