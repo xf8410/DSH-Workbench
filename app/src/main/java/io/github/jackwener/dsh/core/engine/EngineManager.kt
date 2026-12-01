@@ -166,6 +166,8 @@ class EngineManager @Inject constructor(
         val md = java.security.MessageDigest.getInstance("SHA-256")
         md.update(profilePatch(st, hasKey).toByteArray())
         providerKeys(st).toSortedMap().forEach { (k, v) -> md.update("$k=$v\n".toByteArray()) }
+        // The workspace is process-wide like the route: a new directory needs a new initialize.
+        md.update("cwd=" + workspaceCwd(st) + "\n".toByteArray())
         return md.digest().joinToString("") { "%02x".format(it) }
     }
     @Volatile private var activeFingerprint: String? = null
@@ -234,10 +236,20 @@ class EngineManager @Inject constructor(
     /** SessionStore is about to open (create/resume) an SDK session in the current generation. */
     fun markSessionOpened() { sessionsOpened = true }
 
+    /**
+     * The directory a conversation starts in: the active workspace when it is a local one on the
+     * phone, else the app-private home (ENGINE-CONTRACT section 1). A remote workspace keeps the
+     * home as its base; agents reach the remote side over SSH with that host as their target.
+     */
+    private fun workspaceCwd(st: io.github.jackwener.dsh.core.data.Settings): String {
+        val local = st.activeWorkspace?.takeIf { !it.isRemote && it.path.startsWith("/") }?.path
+        return local?.takeIf { File(it).isDirectory } ?: File(context.filesDir, "home").path
+    }
+
     private suspend fun initialize(peer: JsonRpcPeer, route: EngineRoute) {
         withTimeout(90_000) {
             peer.request("initialize", buildJsonObject {
-                put("cwd", File(context.filesDir, "home").path)
+                put("cwd", workspaceCwd(settings.current()))
                 put("provider", route.provider)
                 put("model", route.model)
                 if (route.effort.isNotEmpty()) put("reasoningEffort", route.effort)

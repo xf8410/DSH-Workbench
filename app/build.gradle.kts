@@ -19,6 +19,27 @@ fun shizukuPin(name: String): String =
     Regex("^$name=(\\S+)$", RegexOption.MULTILINE).find(rootProject.file("tools/fetch-shizuku.sh").readText())?.groupValues?.get(1)
         ?: error("tools/fetch-shizuku.sh: missing $name pin")
 
+// ── 固定签名（签名固定 / signature pinning）────────────────────────────────────
+// Release 包永远用同一张证书：本地、CI、fork 构建出来的 APK 证书一致，覆盖安装永不卸载。
+// 口令来源优先级：-Pdsh.signing.<k> › 环境变量 DSH_SIGNING_<K> › 仓库默认（仅够让 fork 直接跑）。
+// 证书指纹在这里算一次，写进 BuildConfig.SIGNING_CERT_SHA256：App 运行时可自检"我是不是被换了签名"。
+val signingProp = { k: String -> providers.gradleProperty("dsh.signing.$k").orNull }
+fun signingEnv(k: String): String? =
+    System.getenv("DSH_SIGNING_" + k.replace(Regex("([a-z])([A-Z])"), "$1_$2").uppercase()).orEmpty().ifBlank { null }
+val repoKeystore = rootProject.file("signing/release.keystore")
+val keystoreFile: File? = signingProp("storeFile")?.let { file(it) } ?: repoKeystore.takeIf { it.isFile }
+val storePass: String = signingProp("storePassword") ?: signingEnv("storePassword") ?: "hualuo-override-install-2026"
+val keyAliasName: String = signingProp("keyAlias") ?: signingEnv("keyAlias") ?: "hualuo"
+val keyPass: String = signingProp("keyPassword") ?: signingEnv("keyPassword") ?: storePass
+val signingCertSha256: String = runCatching {
+    val type = if (keystoreFile!!.name.endsWith(".p12")) "PKCS12" else "JKS"
+    val ks = java.security.KeyStore.getInstance(type)
+    keystoreFile.inputStream().use { ks.load(it, storePass.toCharArray()) }
+    val cert = ks.getCertificate(keyAliasName) ?: error("keystore has no alias $keyAliasName")
+    java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrElse { "unset" }
+
 android {
     namespace = "io.github.jackwener.dsh"
     compileSdk {
@@ -39,21 +60,17 @@ android {
         // Bundled official Shizuku APK (in-app install/update); pinned in tools/fetch-shizuku.sh.
         buildConfigField("String", "SHIZUKU_VERSION", "\"${shizukuPin("VERSION")}\"")
         buildConfigField("long", "SHIZUKU_VERSION_CODE", "${shizukuPin("VERSION_CODE")}L")
+        // 固定签名的证书指纹与技术别名（构建时从 keystore 现算，用于运行时自检，见 core/platform/SigningCheck.kt）。
+        buildConfigField("String", "SIGNING_CERT_SHA256", "\"$signingCertSha256\"")
+        buildConfigField("String", "SIGNING_KEY_ALIAS", "\"$keyAliasName\"")
     }
 
-    // Release signing: an explicit keystore wins, otherwise the keystore committed at
-    // signing/release.keystore is used, so local, CI and fork builds all produce the same
-    // signature and installing over a previous APK never needs an uninstall.
-    // Rotate with -Pdsh.signing.* (or ~/.gradle/gradle.properties).
-    val signingProp = { k: String -> providers.gradleProperty("dsh.signing.$k").orNull }
-    val repoKeystore = rootProject.file("signing/release.keystore")
-    val keystoreFile: File? = signingProp("storeFile")?.let { file(it) } ?: repoKeystore.takeIf { it.isFile }
     signingConfigs {
         if (keystoreFile != null) create("release") {
             storeFile = keystoreFile
-            storePassword = signingProp("storePassword") ?: "hualuo-override-install-2026"
-            keyAlias = signingProp("keyAlias") ?: "hualuo"
-            keyPassword = signingProp("keyPassword") ?: "hualuo-override-install-2026"
+            storePassword = storePass
+            keyAlias = keyAliasName
+            keyPassword = keyPass
             // minSdk 29 makes AGP drop v1 (JAR) signing, but some vendor installers, file managers and app stores
             // only look for META-INF signature files and reject the APK as unsigned. Ship v1+v2+v3.
             enableV1Signing = true
@@ -162,4 +179,15 @@ dependencies {
     implementation(libs.pdfbox.android) { exclude(group = "org.bouncycastle") }
     // Offline text recognition (Chinese + Latin, bundled model) for custom-drawn screens without readable nodes.
     implementation(libs.mlkit.text.chinese)
+}
+
+/** 打印固定签名的身份：CI 用它断言 APK 的证书与仓库 keystore 完全一致（签名没漂移）。 */
+tasks.register("printSigningCert") {
+    group = "verification"
+    description = "Print the release keystore certificate SHA-256 and alias."
+    doLast {
+        println("signing.keystore=${keystoreFile?.path ?: "none"}")
+        println("signing.alias=$keyAliasName")
+        println("signing.certSha256=$signingCertSha256")
+    }
 }

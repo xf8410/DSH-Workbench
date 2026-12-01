@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
  * 对话 / 轨迹 toggle for the same session.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onWorkbench: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onWorkbench: () -> Unit, onWorkspaces: () -> Unit = {}) {
     val c = Dsh.colors
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -86,6 +86,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     onOpen = { vm.open(it); scope.launch { drawer.close() } },
                     onAutomation = { scope.launch { drawer.close() }; onAutomation() },
                     onWorkbench = { scope.launch { drawer.close() }; onWorkbench() },
+                    onWorkspaces = { scope.launch { drawer.close() }; onWorkspaces() },
                     onSettings = { section -> scope.launch { drawer.close() }; onSettings(section) },
                     onClose = { scope.launch { drawer.close() } },
                     onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,

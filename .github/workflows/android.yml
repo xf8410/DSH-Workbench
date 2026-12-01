@@ -116,6 +116,27 @@ jobs:
           unzip -p "$apk" assets/engine.zip > "$RUNNER_TEMP/engine.zip"
           unzip -t "$RUNNER_TEMP/engine.zip" >/dev/null
 
+      # 签名固定（signature pinning）断言：APK 的证书必须与仓库 keystore 的证书逐字节一致。
+      # 任何一个环节悄悄换了 keystore / 关了 v2/v3 签名，这里就红，而不是等用户装不上才发现。
+      - name: Assert fixed signature
+        shell: bash
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER="$(command -v apksigner || true)"
+          if [ -z "$APKSIGNER" ]; then APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | tail -n 1)"; fi
+          test -n "$APKSIGNER"
+          WANT="$(bash gradlew -q :app:printSigningCert | sed -n 's/^signing.certSha256=//p' | head -1)"
+          "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs.txt"
+          GOT="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
+          norm() { tr -d ':' | tr 'A-F' 'a-f'; }
+          echo "keystore: $WANT"
+          echo "apk:      $GOT"
+          if [ -z "$WANT" ] || [ -z "$GOT" ] || [ "$(printf %s "$WANT" | norm)" != "$(printf %s "$GOT" | norm)" ]; then
+            echo "签名漂移：APK 证书与固定 keystore 不一致" >&2
+            exit 1
+          fi
+          grep -E 'Verified using v[123] scheme' "$RUNNER_TEMP/apk-certs.txt" | sort -u
+
       - name: Record build info
         if: success()
         shell: bash

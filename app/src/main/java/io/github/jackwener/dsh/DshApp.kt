@@ -33,6 +33,8 @@ class DshApp : Application() {
         AppLanguage.applyToProcess(this)
         if (!isMainProcess()) return
         Notifications.createChannels(this)
+        // 签名固定自检：这个 APK 的证书是否还是构建时那张（被重签会影响覆盖升级）。
+        runCatching { io.github.jackwener.dsh.core.platform.SigningCheck.verify(this) }
         importDebugKey()
         TriggerEvents.init(this)
         // Known update, post-install cleanup, the daily 自动检查更新 (network work runs in the background).

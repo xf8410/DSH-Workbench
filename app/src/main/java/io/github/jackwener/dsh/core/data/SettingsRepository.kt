@@ -17,6 +17,7 @@ import io.github.jackwener.dsh.core.model.SessionMode
 import io.github.jackwener.dsh.core.model.SessionModes
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.provider.ModelChoice
+import io.github.jackwener.dsh.core.workspace.Workspace
 import io.github.jackwener.dsh.core.provider.ModelReasoning
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.ProviderConfig
@@ -97,6 +98,10 @@ data class Settings(
     val engineKeepAlive: Boolean = false,
     /** A plugin ran a background session (heartbeat, bot) at some point: 设置 → 扩展 may suggest [engineKeepAlive]. */
     val pluginBackgroundSeen: Boolean = false,
+    /** 工作区 (Codex-shaped): named local directories / remote hosts a conversation runs in. */
+    val workspaces: List<Workspace> = emptyList(),
+    /** The workspace new conversations run in ("" / unknown = the app home directory). */
+    val activeWorkspaceId: String = "",
 ) {
     /** Built-in then user modes, in display order. */
     val allModes: List<SessionMode> get() = SessionModes.all(modes)
@@ -112,6 +117,7 @@ data class Settings(
     val reasoningChoice: String? get() = choice.provider?.let { reasoningChoices[ReasoningLevels.key(it.id, choice.model)] }
     /** The level the selected third-party route sends: the saved one while the model offers it, else none. */
     val reasoningEffort: String? get() = ReasoningLevels.effective(reasoning, reasoningChoice)
+    val activeWorkspace: Workspace? get() = workspaces.firstOrNull { it.id == activeWorkspaceId && it.enabled }
 
     companion object { const val DEFAULT_MODEL = "deepseek-flash" }
 }
@@ -122,6 +128,7 @@ private val modeList = ListSerializer(SessionMode.serializer())
 private val mcpList = ListSerializer(McpServer.serializer())
 private val choiceMap = MapSerializer(String.serializer(), String.serializer())
 private val catalogMap = MapSerializer(String.serializer(), ModelReasoning.serializer())
+private val workspaceList = ListSerializer(Workspace.serializer())
 
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
@@ -154,6 +161,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val pluginBackgroundSeen = booleanPreferencesKey("plugin_background_seen")
         val reasoningChoices = stringPreferencesKey("reasoning_choices_json")
         val reasoningCatalog = stringPreferencesKey("reasoning_catalog_json")
+        val workspaces = stringPreferencesKey("workspaces_json")
+        val activeWorkspace = stringPreferencesKey("active_workspace_id")
     }
 
     val settings: Flow<Settings> = context.store.data.map { it.toSettings() }
@@ -189,6 +198,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         autoUpdateCheck = this[K.autoUpdateCheck] ?: true,
         engineKeepAlive = this[K.engineKeepAlive] ?: false,
         pluginBackgroundSeen = this[K.pluginBackgroundSeen] ?: false,
+        workspaces = decodeWorkspaces(this[K.workspaces]),
+        activeWorkspaceId = this[K.activeWorkspace] ?: "",
     )
 
     /** [provider] "" = DeepSeek. */
@@ -251,6 +262,25 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setEngineKeepAlive(on: Boolean) = context.store.edit { it[K.engineKeepAlive] = on }
     suspend fun setPluginBackgroundSeen() = context.store.edit { it[K.pluginBackgroundSeen] = true }
 
+    // ── 工作区 ──
+    /** Adds or replaces the workspace with [w]'s id. */
+    suspend fun saveWorkspace(w: Workspace) = context.store.edit {
+        val cur = decodeWorkspaces(it[K.workspaces])
+        val next = if (cur.any { c -> c.id == w.id }) cur.map { c -> if (c.id == w.id) w else c } else cur + w
+        it[K.workspaces] = json.encodeToString(workspaceList, next)
+    }
+    suspend fun deleteWorkspace(id: String) = context.store.edit {
+        it[K.workspaces] = json.encodeToString(workspaceList, decodeWorkspaces(it[K.workspaces]).filter { c -> c.id != id })
+        if (it[K.activeWorkspace] == id) it[K.activeWorkspace] = ""
+    }
+    suspend fun setActiveWorkspace(id: String) = context.store.edit { it[K.activeWorkspace] = id }
+    /** Marks a workspace used now and makes it active (the list sorts by it). */
+    suspend fun touchWorkspace(id: String) = context.store.edit {
+        val now = System.currentTimeMillis()
+        it[K.workspaces] = json.encodeToString(workspaceList, decodeWorkspaces(it[K.workspaces]).map { c -> if (c.id == id) c.copy(lastUsedAt = now) else c })
+        it[K.activeWorkspace] = id
+    }
+
     // ── 扩展 ──
     suspend fun setPluginRegistry(mode: RegistryMode, custom: String) = context.store.edit {
         it[K.pluginRegistry] = mode.id; it[K.pluginRegistryCustom] = custom.trim()
@@ -278,6 +308,10 @@ internal fun withChoice(choices: Map<String, String>, provider: String, model: S
     val k = ReasoningLevels.key(provider, model)
     return if (level == null) choices - k else choices + (k to level)
 }
+
+/** Stored workspaces; an unreadable value reads as none rather than failing settings. */
+internal fun decodeWorkspaces(raw: String?): List<Workspace> =
+    raw?.let { runCatching { json.decodeFromString(workspaceList, it) }.getOrNull() } ?: emptyList()
 
 internal fun decodeMcp(raw: String?): List<McpServer> =
     raw?.let { runCatching { json.decodeFromString(mcpList, it) }.getOrNull() } ?: emptyList()

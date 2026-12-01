@@ -34,6 +34,10 @@ sealed interface Route
 @Serializable data object AutomationRoute : Route
 /** Hualuo's repository/tool/observation workbench; DSH remains the only app and model runtime. */
 @Serializable data object WorkbenchRoute : Route
+/** 工作区: the Codex-shaped list of project directories a conversation can run in. */
+@Serializable data object WorkspacesRoute : Route
+/** 代码编辑: a directory (browse) or a file (edit) opened from a workspace. */
+@Serializable data class EditorRoute(val path: String) : Route
 /** A rule; id as a string (AutomationViewModel reads it from the SavedStateHandle). */
 @Serializable data class RuleRoute(val id: String) : Route
 

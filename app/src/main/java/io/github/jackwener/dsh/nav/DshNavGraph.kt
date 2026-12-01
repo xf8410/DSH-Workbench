@@ -39,6 +39,8 @@ import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.feature.settings.SettingsSectionScreen
 import io.github.jackwener.dsh.feature.settings.shellAccessOf
 import io.github.jackwener.dsh.feature.workbench.WorkbenchScreen
+import io.github.jackwener.dsh.feature.workspace.CodeEditorScreen
+import io.github.jackwener.dsh.feature.workspace.WorkspacesScreen
 
 /**
  * Every page of the app as a destination; home is the fixed start. Pages get Back
@@ -53,6 +55,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             onSettings = { nav.openSettings(it) },
             onAutomation = { nav.navigate(AutomationRoute) },
             onWorkbench = { nav.navigate(WorkbenchRoute) },
+            onWorkspaces = { nav.navigate(WorkspacesRoute) },
         )
     }
     composable<OnboardingRoute> { e -> OnboardingPage(nav, e, keyStep = false) }
@@ -63,6 +66,15 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         val page = account?.page?.collectAsStateWithLifecycle()?.value
         // Between closing and the pop (MainActivity): a blank page, not a flash of the page below.
         if (account != null && page != null) PlatformWebScreen(page, account) else Box(Modifier.fillMaxSize().background(Dsh.colors.bgBase))
+    }
+    composable<WorkspacesRoute> { e ->
+        WorkspacesScreen(
+            onBack = { nav.up(e) },
+            onOpenFiles = { path -> nav.navigate(EditorRoute(path)) },
+        )
+    }
+    composable<EditorRoute> { e ->
+        CodeEditorScreen(e.toRoute<EditorRoute>().path, onBack = { nav.up(e) })
     }
     composable<AutomationRoute> { e ->
         AutomationScreen(onBack = { nav.up(e) }, onNew = { prefill -> home().newSession(prefill); nav.toHome() }, onOpenRule = { open(RuleRoute(it.toString())) })
