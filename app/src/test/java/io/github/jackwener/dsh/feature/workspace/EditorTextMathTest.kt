@@ -52,7 +52,7 @@ class EditorTextMathTest {
         val text = "a".repeat(1200)
         val hits = matches(text, "a")
         expect("命中上限", MAX_MATCHES, hits.size)
-        expect("最后一个命中仍在文本内", text.length - 1, hits.last().first)
+        expect("最后一个命中的起点是第 500 个字符", MAX_MATCHES - 1, hits.last().first)
     }
 
     @Test fun lineStartClampsToTextLength() {
