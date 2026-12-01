@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.feature.workspace
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +102,6 @@ fun CodeEditorScreen(
     }
 
     LaunchedEffect(vm, path) { vm.enter(path) }
-    BackHandler(onBack = back)
 
     Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding()) {
         DTopBar(

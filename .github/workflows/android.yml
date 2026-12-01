@@ -131,10 +131,11 @@ jobs:
           "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs.txt" 2>&1 || true
           GOT="$(sed -nE 's/^.*certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
           if [ -z "$GOT" ]; then echo "apksigner 没有给出证书摘要，原始输出：" >&2; cat "$RUNNER_TEMP/apk-certs.txt" >&2; fi
-          norm() { tr -d ": \n\r" | tr "A-F" "a-f"; }
-          echo "keystore: $WANT"
-          echo "apk:      $GOT"
-          if [ -z "$WANT" ] || [ -z "$GOT" ] || [ "$(printf %s "$WANT" | norm)" != "$(printf %s "$GOT" | norm)" ]; then
+          WANT_N="$(printf %s "$WANT" | tr -d ':' | tr 'A-Z' 'a-z')"
+          GOT_N="$(printf %s "$GOT" | tr -d ':' | tr 'A-Z' 'a-z')"
+          echo "keystore: $WANT_N"
+          echo "apk:      $GOT_N"
+          if [ -z "$WANT_N" ] || [ -z "$GOT_N" ] || [ "$WANT_N" != "$GOT_N" ]; then
             echo "签名漂移：APK 证书与固定 keystore 不一致" >&2
             exit 1
           fi
