@@ -56,10 +56,22 @@ class CodeEditorViewModel @Inject constructor(
     private val _hasNextPage = MutableStateFlow(false)
     val hasNextPage: StateFlow<Boolean> = _hasNextPage.asStateFlow()
 
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+    private val _matches = MutableStateFlow<List<IntRange>>(emptyList())
+    val matches: StateFlow<List<IntRange>> = _matches.asStateFlow()
+    private val _activeMatch = MutableStateFlow(-1)
+    val activeMatch: StateFlow<Int> = _activeMatch.asStateFlow()
+    private val _jumpLine = MutableStateFlow<Int?>(null)
+    val jumpLine: StateFlow<Int?> = _jumpLine.asStateFlow()
+    private val _caretRequest = MutableStateFlow<Int?>(null)
+    val caretRequest: StateFlow<Int?> = _caretRequest.asStateFlow()
+
     private var routePath: String? = null
     private var readJob: Job? = null
     private var charset = Charsets.UTF_8
     private var writable = false
+    private var lastCaretOffset: Int? = null
 
     fun enter(path: String) {
         if (routePath == path) return
@@ -94,9 +106,57 @@ class CodeEditorViewModel @Inject constructor(
     }
 
     fun edit(newText: String) {
-        if (writable && !_saving.value) {
-            _text.value = newText
+        if (writable && !_saving.value && _text.value != newText) {
+            replaceEditorText(newText)
         }
+    }
+
+    fun setQuery(q: String) {
+        if (_query.value == q) return
+        _query.value = q
+        refreshMatches()
+    }
+
+    fun nextMatch() = moveMatch(1)
+
+    fun previousMatch() = moveMatch(-1)
+
+    fun jumpToLine(line: Int) {
+        val content = _text.value
+        val target = line.coerceAtLeast(1)
+        var current = 1
+        var lineStart = 0
+        var i = 0
+
+        // CRLF 算一次换行；超出末行时停在末行行首。
+        while (current < target && i < content.length) {
+            val c = content[i++]
+            if (c != '\n' && c != '\r') continue
+            if (c == '\r' && i < content.length && content[i] == '\n') i++
+            lineStart = i
+            current++
+        }
+
+        lastCaretOffset = lineStart
+        _jumpLine.value = current
+        _caretRequest.value = lineStart
+    }
+
+    fun consumeCaretRequest() {
+        _jumpLine.value = null
+        _caretRequest.value = null
+    }
+
+    // 未传 offset 时沿用上次已知光标，未知时取文末；页面手动移动光标后应显式传入 offset。
+    fun insertAtCaret(text: String, snippet: String): Int =
+        insertAtCaret(text, snippet, lastCaretOffset ?: text.length)
+
+    fun insertAtCaret(text: String, snippet: String, offset: Int): Int {
+        val at = offset.coerceIn(0, text.length)
+        if (!writable || _saving.value) return at
+        val next = at + snippet.length
+        replaceEditorText(text.replaceRange(at, at, snippet), next)
+        return next
     }
 
     fun preview(page: Int) {
@@ -106,7 +166,7 @@ class CodeEditorViewModel @Inject constructor(
         read {
             val chunk = readChunk(File(file), page.toLong() * PAGE_SIZE, PAGE_SIZE, encoding)
             withContext(Dispatchers.Main.immediate) {
-                _text.value = chunk.value
+                replaceEditorText(chunk.value)
                 _savedText.value = chunk.value
                 _previewPage.value = page
                 _hasNextPage.value = chunk.more
@@ -164,13 +224,48 @@ class CodeEditorViewModel @Inject constructor(
         }
     }
 
+    private fun replaceEditorText(value: String, caretOffset: Int? = null) {
+        lastCaretOffset = caretOffset
+        consumeCaretRequest()
+        _text.value = value
+        refreshMatches()
+    }
+
+    private fun refreshMatches() {
+        val content = _text.value
+        val needle = _query.value
+        val ranges = if (needle.isEmpty() || needle.length > content.length) {
+            emptyList()
+        } else {
+            buildList<IntRange> {
+                val lastStart = content.length - needle.length
+                var from = 0
+                while (from <= lastStart && size < MAX_MATCHES) {
+                    val hit = content.indexOf(needle, startIndex = from, ignoreCase = true)
+                    if (hit < 0) break
+                    add(hit until (hit + needle.length))
+                    // 从下一字符继续，保留重叠命中。
+                    from = hit + 1
+                }
+            }
+        }
+        _matches.value = ranges
+        _activeMatch.value = if (ranges.isEmpty()) -1 else 0
+    }
+
+    private fun moveMatch(step: Int) {
+        val count = _matches.value.size
+        if (count == 0) return
+        _activeMatch.value = (_activeMatch.value + count + step) % count
+    }
+
     private fun reset(dir: String, file: String?) {
         readJob?.cancel()
         writable = false
         _currentDir.value = dir
         _currentFile.value = file
         _entries.value = null
-        _text.value = ""
+        replaceEditorText("")
         _savedText.value = ""
         _tooLarge.value = false
         _fileSize.value = 0
@@ -218,7 +313,7 @@ class CodeEditorViewModel @Inject constructor(
             _tooLarge.value = chunk.more
             if (!chunk.more) {
                 _savedText.value = chunk.value
-                _text.value = chunk.value
+                replaceEditorText(chunk.value)
                 writable = true
             }
         }
@@ -260,5 +355,6 @@ class CodeEditorViewModel @Inject constructor(
     private companion object {
         const val EDIT_LIMIT = 200_000
         const val PAGE_SIZE = 16_000
+        const val MAX_MATCHES = 500
     }
 }

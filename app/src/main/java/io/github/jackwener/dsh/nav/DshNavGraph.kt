@@ -71,6 +71,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         WorkspacesScreen(
             onBack = { nav.up(e) },
             onOpenFiles = { path -> nav.navigate(EditorRoute(path)) },
+            onOpenChat = { nav.toHome() },
         )
     }
     composable<EditorRoute> { e ->
