@@ -44,6 +44,8 @@ jobs:
       - name: Fetch verified native runtime
         env:
           JNI_DIR: ${{ github.workspace }}/toolchains/out/jniLibs
+          # gh 用 API 下载 release 资产：带上令牌才不会被匿名限流（403）打红构建。
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash native/prebuilt.sh fetch
 
       - name: Build JavaScript engine
@@ -238,6 +240,8 @@ jobs:
       - name: Fetch verified native runtime
         env:
           JNI_DIR: ${{ github.workspace }}/toolchains/out/jniLibs
+          # gh 用 API 下载 release 资产：带上令牌才不会被匿名限流（403）打红构建。
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash native/prebuilt.sh fetch
 
       - name: Build JavaScript engine

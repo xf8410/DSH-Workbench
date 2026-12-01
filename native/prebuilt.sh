@@ -55,8 +55,15 @@ publish() {
 fetch() {
   local tag; tag="$(key)"
   local dl="$WORK/tmp/fetch-$tag"; rm -rf "$dl"; mkdir -p "$dl"
-  gh release download "$tag" --repo "$GH_REPO" --pattern "$tag.tar.gz" --dir "$dl" \
-    || { echo "no prebuilt release $tag — run native/build.sh, then native/prebuilt.sh publish" >&2; exit 2; }
+  # gh 走 api.github.com，匿名时会被限流（HTTP 403）。release 资产本身在 CDN 上，直接下载不需要认证，
+  # 所以 gh 失败就退回 curl：CI 不再因为别人的 API 配额而红。
+  if ! gh release download "$tag" --repo "$GH_REPO" --pattern "$tag.tar.gz" --dir "$dl" 2>"$dl/gh.err"; then
+    echo "gh release download failed, retrying over the plain release URL" >&2
+    cat "$dl/gh.err" >&2 || true
+    curl -fL --retry 3 --retry-delay 2 -o "$dl/$tag.tar.gz" \
+      "https://github.com/${GH_REPO}/releases/download/${tag}/${tag}.tar.gz" \
+      || { echo "no prebuilt release $tag — run native/build.sh, then native/prebuilt.sh publish" >&2; exit 2; }
+  fi
   tar -C "$dl" -xzf "$dl/$tag.tar.gz"
   (cd "$dl" && sha256sum -c --quiet SHA256SUMS)
   mkdir -p "$JNI_DIR/$ABI"
