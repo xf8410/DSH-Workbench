@@ -133,7 +133,9 @@ jobs:
           if [ -z "$APKSIGNER" ]; then APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | tail -n 1)"; fi
           test -n "$APKSIGNER"
           WANT="$(bash gradlew -q :app:printSigningCert | sed -n 's/^signing.certSha256=//p' | head -1)"
-          "$APKSIGNER" verify -v --print-certs "$apk" > "$RUNNER_TEMP/apk-certs.txt" 2>&1 || true
+          # verify 的报告是"本次用哪个方案验过"，默认从 Manifest 的 minSdk(29) 起算，v3 一过就不再验 v1/v2，
+          # 所以必须显式给 --min-sdk-version 21，才能看到 v1/v2 是否真的写进了包里。
+          "$APKSIGNER" verify -v --print-certs --min-sdk-version 21 "$apk" > "$RUNNER_TEMP/apk-certs.txt" 2>&1 || true
           GOT="$(sed -nE 's/^.*certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
           if [ -z "$GOT" ]; then echo "apksigner 没有给出证书摘要，原始输出：" >&2; cat "$RUNNER_TEMP/apk-certs.txt" >&2; fi
           WANT_N="$(printf %s "$WANT" | tr -d ':' | tr 'A-Z' 'a-z')"

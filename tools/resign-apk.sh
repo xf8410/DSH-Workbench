@@ -42,7 +42,7 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 echo "--- apksigner sign ---"; cat "$work/sign.txt"
 cp "$work/signed.apk" "$apk"
 
-if ! "$APKSIGNER" verify -v --print-certs "$apk" > "$work/verify.txt" 2>&1; then
+if ! "$APKSIGNER" verify -v --print-certs --min-sdk-version 21 "$apk" > "$work/verify.txt" 2>&1; then
   cat "$work/verify.txt" >&2
   echo "re-signed apk does not verify" >&2
   exit 1
