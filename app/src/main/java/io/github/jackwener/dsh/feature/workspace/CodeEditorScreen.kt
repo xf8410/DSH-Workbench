@@ -693,4 +693,61 @@ private class Syntax(
     companion object {
         private fun words(value: String): String = "\\b(?:${value.replace(' ', '|')})\\b"
 
-        fun forExtension(extension: String, comment: Color, keyword: Color
+        fun forExtension(extension: String, comment: Color, keyword: Color, dark: Boolean): Syntax? = when (extension) {
+            "kt", "kts" -> Syntax(C_COMMENT, "$QUOTED|$TRIPLE_DOUBLE", words(KOTLIN_WORDS), comment, keyword, dark)
+            "java" -> Syntax(C_COMMENT, QUOTED, words(JAVA_WORDS), comment, keyword, dark)
+            "json", "js", "jsx", "ts", "tsx", "mjs", "cjs" ->
+                Syntax(C_COMMENT, "$QUOTED|$BACKTICK", words(JS_WORDS), comment, keyword, dark)
+            "py" -> Syntax(HASH_COMMENT, "$QUOTED|$TRIPLE_DOUBLE|$TRIPLE_SINGLE", words(PY_WORDS), comment, keyword, dark)
+            "rs" -> Syntax(C_COMMENT, "$QUOTED|$RUST_CHAR", words(RS_WORDS), comment, keyword, dark)
+            "sh", "bash", "zsh", "yml", "yaml", "toml", "ini", "conf", "properties" ->
+                Syntax(SEPARATED_HASH_COMMENT, QUOTED, words(SH_WORDS), comment, keyword, dark)
+            "md", "markdown" -> Syntax(MD_HEADING, QUOTED, NEVER, comment, keyword, dark)
+            else -> null
+        }
+    }
+}
+
+private const val NEVER = "(?!)"
+private const val MD_HEADING = "(?m)^#{1,6}[^\\r\\n]*|^\\x60\\x60\\x60[\\s\\S]*?(?:^\\x60\\x60\\x60|\\z)"
+private const val KOTLIN_WORDS =
+    "as break class continue do else false for fun if in interface is null object package return super " +
+        "this throw true try typealias typeof val var when while by catch constructor delegate dynamic field " +
+        "file finally get import init param property receiver set setparam where actual abstract annotation " +
+        "companion const crossinline data enum expect external final infix inline inner internal lateinit " +
+        "noinline open operator out override private protected public reified sealed suspend tailrec vararg"
+private const val JAVA_WORDS =
+    "abstract assert boolean break byte case catch char class const continue default do double else enum " +
+        "extends final finally float for goto if implements import instanceof int interface long native new " +
+        "package private protected public return short static strictfp super switch synchronized this throw " +
+        "throws transient try void volatile while var record sealed permits"
+private const val JS_WORDS =
+    "await break case catch class const continue debugger default delete do else export extends false finally " +
+        "for from function get if import in instanceof let new null of return set static super switch this " +
+        "throw true try typeof undefined var void while with yield async interface type enum implements"
+private const val PY_WORDS =
+    "and as assert async await break class continue def del elif else except False finally for from global if " +
+        "import in is lambda None nonlocal not or pass raise return True try while with yield match case self"
+private const val RS_WORDS =
+    "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod " +
+        "move mut pub ref return self Self static struct super trait true type unsafe use where while Box Option " +
+        "Result String Vec Some None Ok Err"
+private const val SH_WORDS =
+    "if then else elif fi case esac for while until do done in function return local export readonly declare " +
+        "unset shift exit exec eval source alias true false"
+
+private fun humanSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
+    else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
+}
+
+private fun logicalLineCount(text: String): Int {
+    var lines = 1
+    var i = text.indexOf('\n')
+    while (i >= 0) {
+        lines++
+        i = text.indexOf('\n', i + 1)
+    }
+    return lines
+}
