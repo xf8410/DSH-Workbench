@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.feature.workspace
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.ModifierLocalBeyondBoundsLayout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
