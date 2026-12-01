@@ -3,12 +3,14 @@ package io.github.jackwener.dsh.core.extensions
 import io.github.jackwener.dsh.core.extensions.FakeExtEngine.Companion.list
 import io.github.jackwener.dsh.core.extensions.FakeExtEngine.Companion.plugin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +46,11 @@ class ExtensionsStoreTest {
     private var clock = 1_000_000L
     private fun store() = ExtensionsStore(ExtensionsClient(engine), host, scope, cache, pollMs = 10, now = { clock })
 
+    // events has no replay: register synchronously, and fail this test if the event never arrives.
+    private fun CoroutineScope.nextEvent(s: ExtensionsStore) = async(start = CoroutineStart.UNDISPATCHED) {
+        withTimeout(5_000) { s.events.first() }
+    }
+
     @After fun tearDown() = scope.cancel()
 
     @Test fun `refresh lists, caches, and the cache draws the page before the engine is up`() = runBlocking {
@@ -67,7 +74,7 @@ class ExtensionsStoreTest {
         afterRestart = list(plugin("a", extra = ""","tools":["web_search_bing"],"skills":["guide"]"""))
         val s = store()
         s.refresh()
-        val event = async { s.events.first() }
+        val event = nextEvent(s)
         val view = s.change("a") { setEnabled("a", true) }
         assertTrue(view.restartRequired)
         val activated = (event.await() as ExtEvent.Activated).results.single()
@@ -119,7 +126,7 @@ class ExtensionsStoreTest {
     }
 
     @Test fun `request errors carry the engine's user error`() = runBlocking {
-        engine.fail(ExtMethods.SET_ENABLED, -32000, "boom", """{"code":"management-required","message":"内置插件不能停用"}""")
+        engine.fail(ExtMethods.SET_ENABLED, -32000, "boom", """{"code":"management-required","message":"内置插件不能停用"} """.trimEnd())
         val v = store().change("x") { setEnabled("x", false) }
         assertEquals(UserError("management-required", "内置插件不能停用"), v.error)
     }
@@ -133,8 +140,7 @@ class ExtensionsStoreTest {
         assertTrue(s.progress.value.isEmpty())
         s.onNotification(ExtMethods.N_CHANGED, JsonObject(emptyMap()))
         eventually { s.list.value != null }
-        val e = async { s.events.first() }
-        yield()
+        val e = nextEvent(s)
         s.onNotification(ExtMethods.N_NOTICE, buildJsonObject { put("kind", "suspended"); put("name", "a"); put("message", "a 让引擎崩溃了，已暂停它。") })
         assertEquals("suspended", (e.await() as ExtEvent.Notice).notice.kind)
     }
@@ -145,17 +151,11 @@ class ExtensionsStoreTest {
         val s = store()
         s.restartNow()
         eventually { restarts.get() == 1 && s.restart.value == RestartState.Idle }
-        val got = mutableListOf<ExtEvent>()
-        val job = scope.async { s.events.collect { got += it } }
-        yield(); Thread.sleep(20)
-        s.onNotification(ExtMethods.N_NOTICE, buildJsonObject { put("kind", "activated"); put("name", "a") })
-        Thread.sleep(50)
-        assertTrue(got.isEmpty())
-        // Much later (a boot the store did not cause): reported.
+        val next = nextEvent(s)
+        s.onNotification(ExtMethods.N_NOTICE, buildJsonObject { put("kind", "activated"); put("name", "early") })
         clock += ExtensionsStore.OWN_RESTART_WINDOW_MS + 1
-        s.onNotification(ExtMethods.N_NOTICE, buildJsonObject { put("kind", "activated"); put("name", "a") })
-        eventually { got.size == 1 }
-        job.cancel()
+        s.onNotification(ExtMethods.N_NOTICE, buildJsonObject { put("kind", "activated"); put("name", "late") })
+        assertEquals("late", (next.await() as ExtEvent.Notice).notice.name)
     }
 
     @Test fun `update check sets the badge to compatible updates`() = runBlocking {
@@ -203,7 +203,7 @@ class ExtensionsStoreTest {
     }
 
     @Test fun `an unreadable plugin list is a page error, never an engine restart or a safe-mode request`() = runBlocking {
-        // v0.3.1: a title sent as a locale map failed to decode and the page offered 安全模式启动 as if the engine had not started.
+        engine.on(ExtMethods.LIST, list(plugin("a")))
         engine.on(ExtMethods.LIST, """{"plugins":[],"safeMode":"maybe"}""")
         val s = store()
         assertNull(s.refresh())
@@ -220,12 +220,10 @@ class ExtensionsStoreTest {
         assertTrue(l.showSafeModeBanner)
         assertEquals(1, l.safeModePaused)
         assertEquals("requested", l.safeModeReason)
-        // the only plugin uninstalled: an older engine may still say safeMode=true; nothing is paused, no banner
         engine.on(ExtMethods.LIST, list(extra = ""","safeMode":true"""))
         val empty = store().refresh()!!
         assertFalse(empty.showSafeModeBanner)
         assertEquals(0, empty.safeModePaused)
-        // a crash suspension is not safe mode
         engine.on(ExtMethods.LIST, list(plugin("b", status = "suspended", enabled = false, extra = ""","suspended":{"reason":"crash","at":1}"""), extra = ""","safeMode":true"""))
         assertFalse(store().refresh()!!.showSafeModeBanner)
     }
