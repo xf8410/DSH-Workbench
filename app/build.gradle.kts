@@ -1,3 +1,5 @@
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -31,13 +33,13 @@ val keystoreFile: File? = signingProp("storeFile")?.let { file(it) } ?: repoKeys
 val storePass: String = signingProp("storePassword") ?: signingEnv("storePassword") ?: "hualuo-override-install-2026"
 val keyAliasName: String = signingProp("keyAlias") ?: signingEnv("keyAlias") ?: "hualuo"
 val keyPass: String = signingProp("keyPassword") ?: signingEnv("keyPassword") ?: storePass
-val signingCertSha256: String = runCatching {
-    val type = if (keystoreFile!!.name.endsWith(".p12")) "PKCS12" else "JKS"
-    val ks = java.security.KeyStore.getInstance(type)
-    keystoreFile.inputStream().use { ks.load(it, storePass.toCharArray()) }
+val signingCertSha256: String = runCatching<String> {
+    val store = keystoreFile ?: error("signing/release.keystore is missing")
+    val type = if (store.name.endsWith(".p12")) "PKCS12" else "JKS"
+    val ks = KeyStore.getInstance(type)
+    store.inputStream().use { ks.load(it, storePass.toCharArray()) }
     val cert = ks.getCertificate(keyAliasName) ?: error("keystore has no alias $keyAliasName")
-    java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded)
-        .joinToString(":") { "%02X".format(it) }
+    MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString(":") { b -> "%02X".format(b) }
 }.getOrElse { "unset" }
 
 android {
