@@ -187,9 +187,13 @@ dependencies {
 tasks.register("printSigningCert") {
     group = "verification"
     description = "Print the release keystore certificate SHA-256 and alias."
+    // 只捕获 String：脚本对象引用会让 configuration cache 无法存储（Gradle 9 直接失败）。
+    val storePath: String = keystoreFile?.absolutePath ?: "none"
+    val alias: String = keyAliasName
+    val fingerprint: String = signingCertSha256
     doLast {
-        println("signing.keystore=${keystoreFile?.path ?: "none"}")
-        println("signing.alias=$keyAliasName")
-        println("signing.certSha256=$signingCertSha256")
+        println("signing.keystore=$storePath")
+        println("signing.alias=$alias")
+        println("signing.certSha256=$fingerprint")
     }
 }
