@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.workspace
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -123,22 +124,31 @@ fun CodeEditorScreen(
     val savedAt by vm.savedAt.collectAsStateWithLifecycle()
 
     val active = file
+    val root = vm.rootDirectory
     var showHidden by rememberSaveable(path) { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable(path, active) { mutableStateOf(false) }
     var showSearch by rememberSaveable(path, active) { mutableStateOf(false) }
+    var showDiff by rememberSaveable(path, active) { mutableStateOf(false) }
+    var showReview by rememberSaveable(path) { mutableStateOf(false) }
     val dirty = active != null && !tooLarge && text != saved
     val canSearch = !loading && (if (tooLarge) page >= 0 else error == null || dirty)
-    val parent = remember(dir) { dir.takeIf { it.isNotEmpty() }?.let { File(it).parent } }
+    val parent = remember(dir, root) {
+        if (root == null || dir.isEmpty()) null else {
+            val base = File(root).toPath().toAbsolutePath().normalize()
+            File(dir).toPath().toAbsolutePath().normalize().parent?.takeIf { it.startsWith(base) }?.toString()
+        }
+    }
     val back: () -> Unit = {
         when {
-            saving -> Unit
-            dirty -> confirmDiscard = true
+            vm.saving.value -> Unit
+            active != null && !vm.tooLarge.value && vm.text.value != vm.savedText.value -> confirmDiscard = true
             active != null -> vm.browse(dir)
             parent != null -> vm.browse(parent)
             else -> onBack()
         }
     }
 
+    BackHandler(enabled = !confirmDiscard && !showDiff && !showReview, onBack = back)
     LaunchedEffect(vm, path) { vm.enter(path) }
     LaunchedEffect(vm, active, showSearch) {
         if (!showSearch) vm.setQuery("")
@@ -151,6 +161,7 @@ fun CodeEditorScreen(
             onBack = back,
         ) {
             if (active == null) {
+                IconBtn(R.drawable.dsw_compare_split_outline, { showReview = true }, contentDescription = "项目差异", enabled = root != null && !loading)
                 IconBtn(
                     res = R.drawable.dsw_refresh_outline,
                     onClick = { vm.browse(dir) },
@@ -158,6 +169,7 @@ fun CodeEditorScreen(
                     enabled = dir.isNotEmpty() && !loading,
                 )
             } else {
+                if (dirty) IconBtn(R.drawable.dsw_compare_split_outline, { showDiff = true }, contentDescription = "未保存的差异")
                 IconBtn(
                     res = if (showSearch) R.drawable.dsw_close_outline else R.drawable.dsw_search_outline,
                     onClick = { showSearch = !showSearch },
@@ -242,7 +254,7 @@ fun CodeEditorScreen(
                     }
                     error != null && !dirty && !tooLarge -> EmptyNote("读不了这个文件：${error.orEmpty()}")
                     else -> {
-                        val lines = remember(text) { logicalLineCount(text) }
+                        val lines = remember(text) { EditorTextMath.lineStart(text, Int.MAX_VALUE).number }
                         key(active, page) {
                             EditorPane(
                                 active = active, text = text, lines = lines, vm = vm,
@@ -291,6 +303,8 @@ fun CodeEditorScreen(
         }
     }
 
+    if (showDiff && active != null) FileDiffDialog(active, saved, text) { showDiff = false }
+    if (showReview && root != null) ProjectReviewDialog(root) { showReview = false }
     if (confirmDiscard) {
         DDialog(
             onDismiss = { confirmDiscard = false },
@@ -413,13 +427,7 @@ private fun EditorPane(
                     }
                     else -> {
                         val snippet = if (label == "Tab") "\t" else label
-                        val offset = selection.min
-                        val next = if (selection.collapsed) {
-                            vm.insertAtCaret(value.text, snippet, offset)
-                        } else {
-                            val base = value.text.removeRange(offset, selection.max)
-                            vm.insertAtCaret(base, snippet, offset)
-                        }
+                        val next = vm.replaceSelection(value.text, snippet, selection.start, selection.end)
                         val updated = vm.text.value
                         value = TextFieldValue(updated, TextRange(next.coerceIn(0, updated.length)))
                         preferredX = null
@@ -514,7 +522,6 @@ private fun JumpDialog(lines: Int, onDismiss: () -> Unit, onJump: (Int) -> Unit)
             )
         },
     ) {
-        // 接受软键盘提交的换行，但输入框里只保留数字。
         DInput(
             input,
             { raw ->
@@ -635,7 +642,7 @@ private fun EditorBody(
                     onTextLayout = onTextLayout,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
-                        keyboardType = KeyboardType.Ascii,
+                        keyboardType = KeyboardType.Text,
                     ),
                 )
             }
@@ -669,7 +676,6 @@ private class Syntax(
     keywordColor: Color,
     dark: Boolean,
 ) {
-    // 四个捕获组互斥：注释里的引号、字符串里的关键字都不会被再次着色。
     private val tokens = Pattern.compile("($comments)|($strings)|($NUMBER)|($keywords)")
     private val commentStyle = SpanStyle(color = commentColor)
     private val stringStyle = SpanStyle(color = if (dark) Color(0xFF98D6AD) else Color(0xFF24643B))
@@ -736,14 +742,4 @@ private fun humanSize(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"
     bytes < 1024L * 1024 -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
     else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024))
-}
-
-private fun logicalLineCount(text: String): Int {
-    var lines = 1
-    var i = text.indexOf('\n')
-    while (i >= 0) {
-        lines++
-        i = text.indexOf('\n', i + 1)
-    }
-    return lines
 }
