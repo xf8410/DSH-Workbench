@@ -721,10 +721,6 @@ private const val JAVA_WORDS =
         "extends final finally float for goto if implements import instanceof int interface long native new " +
         "package private protected public return short static strictfp super switch synchronized this throw " +
         "throws transient try void volatile while var record sealed permits"
-private const val JS_WORDS =
-    "await break case catch class const continue debugger default delete do else export extends false finally " +
-        "for from function get if import in instanceof let new null of return set static super switch this " +
-        "throw true try typeof undefined var void while with yield async interface type enum implements"
 private const val PY_WORDS =
     "and as assert async await break class continue def del elif else except False finally for from global if " +
         "import in is lambda None nonlocal not or pass raise return True try while with yield match case self"
