@@ -1,52 +1,31 @@
-# 工作区 · 代码编辑器 · 签名固定
+# 工作区、手机编辑器与 APK 验收
 
-这一版把 DSH-Workbench 往 Codex 的形状推了一步：**工作区**（多项目目录）、**手机上的代码编辑器**、
-**签名固定**（构建产物永远同一张证书）。
+## 编辑本地项目
 
-## 1. 工作区
+从侧栏进入「工作区」，选择本地项目，再点「浏览文件」。编辑器支持中文输入、选区、行号、查找（前 500 个非重叠匹配）、跳行和符号工具栏。文本字段保留输入法的组合区间；显式替换选区时才提交新的光标位置。工具栏返回与系统返回共用丢弃确认。保存前重新读取磁盘文本，发现与打开时不同就保留草稿并报错；`AtomicFile` 替换不等于与外部编辑器之间的文件锁。
 
-设置路径：侧栏 → 工作区。
+50,000 字符以内按支持的后缀着色；超过 200,000 字符走只读分页，单页 16,000 字符。文件页面的差异按钮比较打开时的文本与当前草稿，保留末尾换行以及 CR/LF 的区别。
 
-- **两种工作区**
-  - 本地目录：手机上的绝对路径（`/sdcard/Projects/...`）。它就是引擎 `initialize` 的 `cwd`，
-    Agent 的所有相对路径、`bash` 起始目录、`git` 仓库都落在这里。
-  - 远程主机：`user@host` + 远端目录。用作"从手机驱动电脑/服务器上的项目"的锚点，
-    引擎自身 cwd 仍留在本机 home（远程工作只能通过 SSH 工具访问）。
-- **切换语义**：工作区是进程级配置（和模型路由一样），切换后引擎在**下一条消息前**重启一次；
-  会话记录、历史、附件都在 `filesDir` 里，不受影响。
-- **删除**只移除列表条目，不动目录里的任何文件。
+## 项目差异
 
-数据落在 `SettingsRepository`：`workspaces`（JSON 列表）+ `activeWorkspaceId`。
-`EngineManager.workspaceCwd()` 决定真正传给 `initialize` 的目录，
-`profileFingerprint()` 把目录也算进指纹 —— 所以切目录后不需要手动清缓存，下一次提问自动按新目录重启。
+目录页的差异按钮可手动建立基线。基线是应用私有 `noBackupFilesDir` 下的源文本副本，不是 Git 提交，也不会写入项目目录。可以比较、更新或清除；只有明确确认才保存新的基线。未保存的编辑用文件页面的差异按钮看。
 
-## 2. 代码编辑器
+项目扫描限制为 2048 个目录项、128 个文本、每文件 64 KiB、合计 2 MiB 实际读取、深度 8。只比较选定后缀的 UTF-8 文本；排除隐藏、构建、依赖、签名目录及部分常见敏感名称。名称和后缀过滤不能识别嵌入源代码的秘密；不应为含敏感内容的项目建立副本。无法读取或确认是否存在的路径标为「未确认」，不是「删除」。扫描不是整个文件系统的一次原子快照。
 
-入口：工作区 → 浏览文件。
+## 签名与构建
 
-- 目录浏览：目录在前、文件在后，可显示隐藏文件（`.` 开头），显示文件大小。
-- 打开文件：等宽字体、行号、脏标记（标题栏 `•`）、右上角保存；返回时若有未保存修改会二次确认。
-- 大于 200K 字符的文件不整份载入：只读分页预览（16K 字符一页），避免手机 OOM。
-- 保存用 `AtomicFile`（先写临时文件再替换），编码无法表示的新字符会拒绝写入而不是静默替换成 `?`。
+固定 release 证书 SHA-256：`e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae`。`:app:printSigningCert` 来自构建用 keystore；签名校验还必须检查每个成品：
 
-## 3. 签名固定（signature pinning）
+```sh
+apksigner verify -v --print-certs --min-sdk-version 21 path/to/app.apk
+apkanalyzer manifest application-id path/to/app.apk
+```
 
-目标：**任何来源**（本地、CI、fork）构建出的 release APK 都带同一张证书，
-以后覆盖升级永远不需要卸载。
+工作流检查主版 `io.github.jackwener.dsh.wb` 和双开版（默认 `io.github.jackwener.dsh.dual`）的实际包名、不同的 ID、固定证书以及 v1/v2/v3。`[verify only]` 不发布或刷新结果分支。`apk-verification` 保存验证器原始输出；CI 成功只证明那个提交的成品，不证明真机可覆盖安装，更不证明私钥仅由某方持有。
 
-- 证书：`signing/release.keystore`（alias `hualuo`，v1 + v2 + v3 全开）。
-- 口令来源优先级：`-Pdsh.signing.<key>` › 环境变量 `DSH_SIGNING_<KEY>` › 仓库默认值。
-  CI 上建议把口令放进 secrets，用 `DSH_SIGNING_STORE_PASSWORD` / `DSH_SIGNING_KEY_PASSWORD` 注入。
-- 构建时把证书 SHA-256 算进 `BuildConfig.SIGNING_CERT_SHA256`（`./gradlew :app:printSigningCert` 可单独查看）。
-- 运行期 `core/platform/SigningCheck.kt` 用 PackageManager 取本 APK 的签名证书，与上面的值比对；
-  不一致会打 `SigningCheck` 警告日志（说明这个包被重签过，下个 CI 包将无法覆盖安装）。
-- CI 的 `Assert fixed signature` 步骤：`apksigner verify --print-certs` 的证书摘要必须与
-  keystore 的证书摘要一致，并确认 v1/v2/v3 都在，否则构建直接失败。
+## 已有证据与待验收项
 
-## 4. 验收清单
-
-1. `./gradlew :app:printSigningCert` 打印的 `signing.certSha256` 与 `keytool -list -v` 一致。
-2. 安装新包覆盖旧包，不需要卸载（同 `applicationId`）。
-3. 设置 → 诊断里能看到引擎状态正常；`adb logcat -s SigningCheck` 无警告。
-4. 工作区切换到 `/sdcard/Projects/xxx` 后，新会话里让 Agent `pwd`，输出即该目录。
-5. 编辑器里改一行保存，`adb shell cat` 同一文件能看到修改。
+- `38bee1bc`，run `46655389258`：APK 成功，App 单测在 25 分钟步骤超时，并非全绿。
+- `f6df288a`，run `46668300298`：App 单测成功，APK 作业在固定签名断言失败，双开步骤没有执行。同一证书曾出现在 `V3.0 Signer:` 形式的历史输出中。
+- 编辑器、基线、签名校验变更以对应新提交的 CI 结果为准。真实输入法、系统返回手势、保存后重开和同包名覆盖安装需要独立设备验收。
+- 保存或选中工作区不等于会话已隔离。项目 A/B 要分别对新建和恢复的会话读同名文件、核对实际 `pwd`，并覆盖有任务运行时切换；Android 侧文件工具另有路径解析。远程条目不是 SSH 连接，也不是在远端运行 Agent 的证明。
