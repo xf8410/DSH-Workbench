@@ -167,7 +167,7 @@ class EngineManager @Inject constructor(
         md.update(profilePatch(st, hasKey).toByteArray())
         providerKeys(st).toSortedMap().forEach { (k, v) -> md.update("$k=$v\n".toByteArray()) }
         // The workspace is process-wide like the route: a new directory needs a new initialize.
-        md.update("cwd=" + workspaceCwd(st) + "\n".toByteArray())
+        md.update(("cwd=" + workspaceCwd(st) + "\n").toByteArray())
         return md.digest().joinToString("") { "%02x".format(it) }
     }
     @Volatile private var activeFingerprint: String? = null
