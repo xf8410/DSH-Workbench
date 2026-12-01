@@ -128,9 +128,10 @@ jobs:
           if [ -z "$APKSIGNER" ]; then APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | tail -n 1)"; fi
           test -n "$APKSIGNER"
           WANT="$(bash gradlew -q :app:printSigningCert | sed -n 's/^signing.certSha256=//p' | head -1)"
-          "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs.txt"
-          GOT="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
-          norm() { tr -d ':' | tr 'A-F' 'a-f'; }
+          "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/apk-certs.txt" 2>&1 || true
+          GOT="$(sed -nE 's/^.*certificate SHA-256 digest: *([0-9a-fA-F:]+).*$/\1/p' "$RUNNER_TEMP/apk-certs.txt" | head -1)"
+          if [ -z "$GOT" ]; then echo "apksigner 没有给出证书摘要，原始输出：" >&2; cat "$RUNNER_TEMP/apk-certs.txt" >&2; fi
+          norm() { tr -d ": \n\r" | tr "A-F" "a-f"; }
           echo "keystore: $WANT"
           echo "apk:      $GOT"
           if [ -z "$WANT" ] || [ -z "$GOT" ] || [ "$(printf %s "$WANT" | norm)" != "$(printf %s "$GOT" | norm)" ]; then

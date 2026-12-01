@@ -34,8 +34,8 @@ fi
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo "shizuku $VERSION: downloading"
-curl -fsSL --retry 3 -o "$tmp/shizuku.apk" "https://github.com/RikkaApps/Shizuku/releases/download/$TAG/$APK_NAME"
-curl -fsSL --retry 3 -o "$tmp/LICENSE" "https://raw.githubusercontent.com/RikkaApps/Shizuku/$TAG/LICENSE"
+curl -fsSL --retry 3 -H "User-Agent: DSH-Workbench-build" -o "$tmp/shizuku.apk" "https://github.com/RikkaApps/Shizuku/releases/download/$TAG/$APK_NAME"
+curl -fsSL --retry 3 -H "User-Agent: DSH-Workbench-build" -o "$tmp/LICENSE" "https://raw.githubusercontent.com/RikkaApps/Shizuku/$TAG/LICENSE"
 
 got="$(sha "$tmp/shizuku.apk")"; [[ "$got" == "$APK_SHA256" ]] || { echo "shizuku.apk sha256 mismatch: $got" >&2; exit 1; }
 got="$(sha "$tmp/LICENSE")"; [[ "$got" == "$LICENSE_SHA256" ]] || { echo "LICENSE sha256 mismatch: $got" >&2; exit 1; }
