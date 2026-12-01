@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,60 +29,61 @@ class CodeEditorViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val _entries = MutableStateFlow<List<Entry>?>(null)
-    val entries: StateFlow<List<Entry>?> = _entries.asStateFlow()
+    val entries = _entries.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    val error = _error.asStateFlow()
     private val _text = MutableStateFlow("")
-    val text: StateFlow<String> = _text.asStateFlow()
+    val text = _text.asStateFlow()
     private val _savedText = MutableStateFlow("")
-    val savedText: StateFlow<String> = _savedText.asStateFlow()
+    val savedText = _savedText.asStateFlow()
     private val _loading = MutableStateFlow(false)
-    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+    val loading = _loading.asStateFlow()
     private val _saving = MutableStateFlow(false)
-    val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    val saving = _saving.asStateFlow()
     private val _tooLarge = MutableStateFlow(false)
-    val tooLarge: StateFlow<Boolean> = _tooLarge.asStateFlow()
+    val tooLarge = _tooLarge.asStateFlow()
     private val _currentDir = MutableStateFlow("")
-    val currentDir: StateFlow<String> = _currentDir.asStateFlow()
+    val currentDir = _currentDir.asStateFlow()
     private val _currentFile = MutableStateFlow<String?>(null)
-    val currentFile: StateFlow<String?> = _currentFile.asStateFlow()
+    val currentFile = _currentFile.asStateFlow()
     private val _fileSize = MutableStateFlow(0L)
-    val fileSize: StateFlow<Long> = _fileSize.asStateFlow()
+    val fileSize = _fileSize.asStateFlow()
     private val _savedAt = MutableStateFlow<Long?>(null)
-    val savedAt: StateFlow<Long?> = _savedAt.asStateFlow()
+    val savedAt = _savedAt.asStateFlow()
     private val _previewPage = MutableStateFlow(-1)
-    val previewPage: StateFlow<Int> = _previewPage.asStateFlow()
+    val previewPage = _previewPage.asStateFlow()
     private val _hasNextPage = MutableStateFlow(false)
-    val hasNextPage: StateFlow<Boolean> = _hasNextPage.asStateFlow()
-
+    val hasNextPage = _hasNextPage.asStateFlow()
     private val _query = MutableStateFlow("")
-    val query: StateFlow<String> = _query.asStateFlow()
+    val query = _query.asStateFlow()
     private val _matches = MutableStateFlow<List<IntRange>>(emptyList())
-    val matches: StateFlow<List<IntRange>> = _matches.asStateFlow()
+    val matches = _matches.asStateFlow()
     private val _activeMatch = MutableStateFlow(-1)
-    val activeMatch: StateFlow<Int> = _activeMatch.asStateFlow()
+    val activeMatch = _activeMatch.asStateFlow()
     private val _jumpLine = MutableStateFlow<Int?>(null)
-    val jumpLine: StateFlow<Int?> = _jumpLine.asStateFlow()
+    val jumpLine = _jumpLine.asStateFlow()
     private val _caretRequest = MutableStateFlow<Int?>(null)
-    val caretRequest: StateFlow<Int?> = _caretRequest.asStateFlow()
+    val caretRequest = _caretRequest.asStateFlow()
 
     private var routePath: String? = null
     private var readJob: Job? = null
     private var charset = Charsets.UTF_8
     private var writable = false
     private var lastCaretOffset: Int? = null
+    var rootDirectory: String? = null
+        private set
 
     fun enter(path: String) {
         if (routePath == path) return
         routePath = path
         val target = if (path.isBlank()) File(context.filesDir, "home") else File(path).absoluteFile
+        rootDirectory = target.path
         reset(target.path, null)
         read {
-            if (target.isDirectory) {
-                list(target)
-            } else {
+            if (target.isDirectory) list(target) else {
                 withContext(Dispatchers.Main.immediate) {
-                    _currentDir.value = target.parent ?: "/"
+                    rootDirectory = target.parent ?: "/"
+                    _currentDir.value = rootDirectory!!
                     _currentFile.value = target.path
                 }
                 loadFile(target)
@@ -106,9 +106,7 @@ class CodeEditorViewModel @Inject constructor(
     }
 
     fun edit(newText: String) {
-        if (writable && !_saving.value && _text.value != newText) {
-            replaceEditorText(newText)
-        }
+        if (writable && !_saving.value && _text.value != newText) replaceEditorText(newText)
     }
 
     fun setQuery(q: String) {
@@ -118,28 +116,13 @@ class CodeEditorViewModel @Inject constructor(
     }
 
     fun nextMatch() = moveMatch(1)
-
     fun previousMatch() = moveMatch(-1)
 
     fun jumpToLine(line: Int) {
-        val content = _text.value
-        val target = line.coerceAtLeast(1)
-        var current = 1
-        var lineStart = 0
-        var i = 0
-
-        // CRLF 算一次换行；超出末行时停在末行行首。
-        while (current < target && i < content.length) {
-            val c = content[i++]
-            if (c != '\n' && c != '\r') continue
-            if (c == '\r' && i < content.length && content[i] == '\n') i++
-            lineStart = i
-            current++
-        }
-
-        lastCaretOffset = lineStart
-        _jumpLine.value = current
-        _caretRequest.value = lineStart
+        val target = EditorTextMath.lineStart(_text.value, line)
+        lastCaretOffset = target.offset
+        _jumpLine.value = target.number
+        _caretRequest.value = target.offset
     }
 
     fun consumeCaretRequest() {
@@ -147,17 +130,15 @@ class CodeEditorViewModel @Inject constructor(
         _caretRequest.value = null
     }
 
-    // 未传 offset 时沿用上次已知光标，未知时取文末；页面手动移动光标后应显式传入 offset。
-    fun insertAtCaret(text: String, snippet: String): Int =
-        insertAtCaret(text, snippet, lastCaretOffset ?: text.length)
-
-    fun insertAtCaret(text: String, snippet: String, offset: Int): Int {
-        val at = offset.coerceIn(0, text.length)
-        if (!writable || _saving.value) return at
-        val next = at + snippet.length
-        replaceEditorText(text.replaceRange(at, at, snippet), next)
-        return next
+    fun replaceSelection(text: String, snippet: String, anchor: Int, focus: Int): Int {
+        if (!writable || _saving.value || _text.value != text) return focus.coerceIn(0, _text.value.length)
+        val edit = EditorTextMath.replace(text, snippet, anchor, focus)
+        replaceEditorText(edit.text, edit.caret)
+        return edit.caret
     }
+
+    fun insertAtCaret(text: String, snippet: String, offset: Int = lastCaretOffset ?: text.length): Int =
+        replaceSelection(text, snippet, offset, offset)
 
     fun preview(page: Int) {
         val file = _currentFile.value ?: return
@@ -180,6 +161,7 @@ class CodeEditorViewModel @Inject constructor(
             return
         }
         val snapshot = _text.value
+        val original = _savedText.value
         val encoding = charset
         _saving.value = true
         _error.value = null
@@ -187,11 +169,15 @@ class CodeEditorViewModel @Inject constructor(
             var failure: String? = null
             var size = 0L
             try {
-                // 先校验编码，避免无法表示的字符被静默替换。
+                val targetFile = File(file).canonicalFile
+                val disk = readChunk(targetFile, 0, maxOf(EDIT_LIMIT, original.length), encoding)
+                if (disk.more || disk.value != original || disk.encoding != encoding) {
+                    throw IOException("磁盘内容已变化，本次没有覆盖文件。请保留草稿并重新打开。")
+                }
                 val buffer = encoding.newEncoder().encode(CharBuffer.wrap(snapshot))
                 val bytes = ByteArray(buffer.remaining())
                 buffer.get(bytes)
-                val target = AtomicFile(File(file).canonicalFile)
+                val target = AtomicFile(targetFile)
                 val stream = target.startWrite()
                 try {
                     stream.write(bytes)
@@ -204,7 +190,7 @@ class CodeEditorViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CharacterCodingException) {
-                failure = "原文件编码无法表示新增字符"
+                failure = "原文件编码不支持新增字符，未保存"
             } catch (e: Exception) {
                 failure = e.reason()
             }
@@ -215,9 +201,7 @@ class CodeEditorViewModel @Inject constructor(
                         _savedText.value = snapshot
                         _fileSize.value = size
                         _savedAt.value = System.currentTimeMillis()
-                    } else {
-                        _error.value = failure
-                    }
+                    } else _error.value = failure
                 }
                 onDone(failure == null)
             }
@@ -232,31 +216,14 @@ class CodeEditorViewModel @Inject constructor(
     }
 
     private fun refreshMatches() {
-        val content = _text.value
-        val needle = _query.value
-        val ranges = if (needle.isEmpty() || needle.length > content.length) {
-            emptyList()
-        } else {
-            buildList<IntRange> {
-                val lastStart = content.length - needle.length
-                var from = 0
-                while (from <= lastStart && size < MAX_MATCHES) {
-                    val hit = content.indexOf(needle, startIndex = from, ignoreCase = true)
-                    if (hit < 0) break
-                    add(hit until (hit + needle.length))
-                    // 从下一字符继续，保留重叠命中。
-                    from = hit + 1
-                }
-            }
-        }
+        val ranges = EditorTextMath.matches(_text.value, _query.value)
         _matches.value = ranges
         _activeMatch.value = if (ranges.isEmpty()) -1 else 0
     }
 
     private fun moveMatch(step: Int) {
         val count = _matches.value.size
-        if (count == 0) return
-        _activeMatch.value = (_activeMatch.value + count + step) % count
+        if (count != 0) _activeMatch.value = (_activeMatch.value + count + step) % count
     }
 
     private fun reset(dir: String, file: String?) {
@@ -295,11 +262,7 @@ class CodeEditorViewModel @Inject constructor(
         val result = files.map {
             val directory = it.isDirectory
             Entry(it.name, it.absolutePath, directory, if (directory) 0L else it.length())
-        }.sortedWith(
-            compareByDescending<Entry> { it.directory }
-                .thenBy { it.name.lowercase(Locale.ROOT) }
-                .thenBy { it.name }
-        )
+        }.sortedWith(compareByDescending<Entry> { it.directory }.thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.name })
         withContext(Dispatchers.Main.immediate) { _entries.value = result }
     }
 
@@ -321,11 +284,9 @@ class CodeEditorViewModel @Inject constructor(
 
     private data class Chunk(val value: String, val more: Boolean, val encoding: Charset)
 
-    // 多读一个字符判断是否还有下一页，大文件不整份载入内存。
     private fun readChunk(file: File, offset: Long, limit: Int, encoding: Charset): Chunk {
         fun decode(cs: Charset): Chunk {
-            file.inputStream().use { input ->
-                val reader = InputStreamReader(input, cs.newDecoder()).buffered()
+            InputStreamReader(file.inputStream(), cs.newDecoder()).buffered().use { reader ->
                 var remaining = offset
                 while (remaining > 0) {
                     val skipped = reader.skip(remaining)
@@ -350,11 +311,10 @@ class CodeEditorViewModel @Inject constructor(
         }
     }
 
-    private fun Exception.reason(): String = localizedMessage?.takeIf { it.isNotBlank() } ?: "读写失败"
+    private fun Exception.reason(): String = localizedMessage?.takeIf(String::isNotBlank) ?: "读写失败"
 
     private companion object {
         const val EDIT_LIMIT = 200_000
         const val PAGE_SIZE = 16_000
-        const val MAX_MATCHES = 500
     }
 }
