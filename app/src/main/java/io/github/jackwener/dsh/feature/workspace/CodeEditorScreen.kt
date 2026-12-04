@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.feature.workspace
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -139,16 +138,17 @@ fun CodeEditorScreen(
         }
     }
     val back: () -> Unit = {
-        when {
-            vm.saving.value -> Unit
-            active != null && !vm.tooLarge.value && vm.text.value != vm.savedText.value -> confirmDiscard = true
-            active != null -> vm.browse(dir)
-            parent != null -> vm.browse(parent)
-            else -> onBack()
+        val mode = EditorBack.action(vm.currentFile.value != null, !vm.tooLarge.value && vm.text.value != vm.savedText.value, vm.saving.value, parent != null)
+        when (mode) {
+            EditorBack.WaitForSave -> Unit
+            EditorBack.ConfirmDiscard -> confirmDiscard = true
+            EditorBack.CloseFile -> vm.browse(vm.currentDir.value)
+            EditorBack.UpDirectory -> parent?.let { vm.browse(it) }
+            EditorBack.Leave -> onBack()
         }
     }
 
-    BackHandler(enabled = !confirmDiscard && !showDiff && !showReview, onBack = back)
+    EditorLocalBack(EditorBack.action(active != null, dirty, saving, parent != null), confirmDiscard || showDiff || showReview, back)
     LaunchedEffect(vm, path) { vm.enter(path) }
     LaunchedEffect(vm, active, showSearch) {
         if (!showSearch) vm.setQuery("")
