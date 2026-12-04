@@ -16,6 +16,8 @@ class BackHandlerAllowlistTest {
         "feature/conversation/HomeScreen.kt" to 2,
         // In-WebView page history on the Platform screen (the screen itself is a destination).
         "feature/account/PlatformWebScreen.kt" to 1,
+        // Open file/directory history, never the project root or a dialog (EditorBackTest).
+        "feature/workspace/EditorBack.kt" to 1,
     )
     private val pattern = Regex("""\b(BackHandler|PredictiveBackHandler|NavigationEventHandler|OnBackPressedCallback|onBackPressedDispatcher|onBackPressed)\s*[({]""")
 
