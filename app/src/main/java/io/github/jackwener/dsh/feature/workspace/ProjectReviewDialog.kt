@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.workspace
 
+import android.content.Context
+import android.os.Environment
 import android.util.AtomicFile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import io.github.jackwener.dsh.core.designsystem.pressable
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.text.DateFormat
 import java.util.Date
@@ -68,6 +71,25 @@ private object Baselines {
         val out = file.startWrite()
         try { out.write(buf); file.finishWrite(out) } catch (e: Throwable) { file.failWrite(out); throw e }
     }
+    fun remove(file: AtomicFile) {
+        file.delete()
+        check(!file.baseFile.exists() && !File("${file.baseFile}.bak").exists()) { "清除基线失败" }
+    }
+}
+
+private fun Context.reviewTarget(path: Path): ProjectReview.Target {
+    val shared = Environment.getExternalStorageDirectory()
+    val appHome = File(filesDir, "home")
+    val roots = mutableMapOf<Path, Path>()
+    for (dir in listOf(shared, appHome)) {
+        val canonical = dir.canonicalFile.toPath()
+        roots[dir.toPath()] = canonical
+        roots[canonical] = canonical
+        if (dir == shared) for (alias in listOf(File("/sdcard"), File("/storage/self/primary"))) {
+            if (alias.canonicalFile.toPath() == canonical) roots[alias.toPath()] = canonical
+        }
+    }
+    return ProjectReview.target(path, roots)
 }
 
 private enum class ReviewOp { Open, Compare, Capture, Forget }
@@ -75,7 +97,7 @@ private data class ReviewResult(val base: ProjectReview.Snapshot?, val current: 
 
 @Composable
 internal fun ProjectReviewDialog(root: String, onDismiss: () -> Unit) {
-    val home = LocalContext.current.noBackupFilesDir
+    val context = LocalContext.current.applicationContext
     var op by remember(root) { mutableStateOf(ReviewOp.Open) }
     var revision by remember(root) { mutableIntStateOf(0) }
     var result by remember(root) { mutableStateOf<ReviewResult?>(null) }
@@ -83,34 +105,48 @@ internal fun ProjectReviewDialog(root: String, onDismiss: () -> Unit) {
     var busy by remember(root) { mutableStateOf(true) }
     var confirm by remember(root) { mutableStateOf<ReviewOp?>(null) }
     var selected by remember(root) { mutableStateOf<ProjectReview.Change?>(null) }
-    fun run(next: ReviewOp) { busy = true; error = null; op = next; revision++ }
+    fun run(next: ReviewOp) { busy = true; error = null; selected = null; op = next; revision++ }
 
     LaunchedEffect(root, revision) {
+        val operation = op
         try {
             result = withContext(Dispatchers.IO) {
-                val file = File(root)
-                val target = Baselines.file(home, file.absoluteFile.toPath().normalize().toString())
+                val path = File(root).absoluteFile.toPath()
+                val home = context.noBackupFilesDir
+                val old = Baselines.file(home, path.normalize().toString())
                 val ctx = currentCoroutineContext()
                 Baselines.lock.withLock {
-                    when (op) {
-                        ReviewOp.Open -> ReviewResult(Baselines.read(target))
-                        ReviewOp.Forget -> { target.delete(); check(!target.baseFile.exists()) { "清除基线失败" }; ReviewResult(null) }
+                    if (operation == ReviewOp.Forget) {
+                        // Old baselines remain removable even if their root no longer exists or is now excluded.
+                        val canonical = runCatching { context.reviewTarget(path).path.toString() }.getOrNull()
+                        if (canonical != null) Baselines.remove(Baselines.file(home, canonical))
+                        Baselines.remove(old)
+                        return@withLock ReviewResult(null)
+                    }
+                    val project = context.reviewTarget(path)
+                    val file = Baselines.file(home, project.path.toString())
+                    val legacy = old.takeIf { it.baseFile != file.baseFile }
+                    fun baseline() = Baselines.read(file) ?: legacy?.let(Baselines::read)
+                    when (operation) {
+                        ReviewOp.Open -> ReviewResult(baseline())
                         ReviewOp.Capture -> {
-                            val snapshot = ProjectReview.scan(file.toPath()) { ctx.ensureActive() }
+                            val snapshot = ProjectReview.scan(project) { ctx.ensureActive() }
                             ctx.ensureActive()
-                            Baselines.write(target, snapshot)
+                            Baselines.write(file, snapshot)
+                            legacy?.let(Baselines::remove)
                             ReviewResult(snapshot)
                         }
                         ReviewOp.Compare -> {
-                            val base = Baselines.read(target) ?: error("项目还没有基线")
-                            val now = ProjectReview.scan(file.toPath()) { ctx.ensureActive() }
+                            val base = baseline() ?: error("项目还没有基线")
+                            val now = ProjectReview.scan(project) { ctx.ensureActive() }
                             ReviewResult(base, now, ProjectReview.compare(base, now))
                         }
+                        ReviewOp.Forget -> error("unreachable")
                     }
                 }
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = e.localizedMessage ?: e.javaClass.simpleName }
+        catch (e: Exception) { result = result?.let { ReviewResult(it.base) }; error = e.localizedMessage ?: e.javaClass.simpleName }
         finally { busy = false }
     }
 
@@ -133,7 +169,7 @@ internal fun ProjectReviewDialog(root: String, onDismiss: () -> Unit) {
                     DButton("清除基线", { confirm = ReviewOp.Forget }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
                 }
             } else if (error != null && !busy) {
-                DButton("清除损坏的基线", { confirm = ReviewOp.Forget }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                DButton("清除旧基线", { confirm = ReviewOp.Forget }, variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
             if (data?.current != null) {
                 Text("当前已读 ${data.current.texts.size} 个文本，跳过 ${data.current.skipped} 项；基线跳过 ${data.base?.skipped ?: 0} 项。", style = DshType.xs13)
