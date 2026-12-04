@@ -167,6 +167,10 @@ jobs:
           "$(cat "$RUNNER_TEMP/apkanalyzer-path")" manifest application-id "$apk" | tee "$RUNNER_TEMP/dual-id.txt"
           test "$(cat "$RUNNER_TEMP/dual-id.txt")" = "$DUAL_ID"
 
+      - name: Annotate Gradle failure
+        if: failure()
+        run: python3 tools/annotate-gradle.py "$RUNNER_TEMP"/gradle-*.log
+
       - name: Keep APK verification evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -271,6 +275,10 @@ jobs:
             -Pdsh.nativeOut=${{ github.workspace }}/toolchains/out/jniLibs \
             -Pdsh.engineOut=${{ github.workspace }}/toolchains/out/engine \
             --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-app-tests.log"
+
+      - name: Annotate Gradle failure
+        if: failure()
+        run: python3 tools/annotate-gradle.py "$RUNNER_TEMP/gradle-app-tests.log"
 
       - name: Keep test reports and the last started test
         if: always()
