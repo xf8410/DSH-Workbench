@@ -27,7 +27,7 @@ import javax.inject.Singleton
  * 安全约束：
  *   - 仅 GET，且路径必须在白名单前缀内
  *   - 响应有字节上限，超限截断并说明
- *   - 不写任何游戏状态（无 POST、无 /action/*）
+ *   - 不写任何游戏状态：只用 GET，不碰 action 端点
  */
 @Singleton
 class UmaPluginTools @Inject constructor() : ToolSet {
