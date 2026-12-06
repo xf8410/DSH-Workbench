@@ -22,7 +22,7 @@ import javax.inject.Singleton
  * 这里把最常用的三类查询固化成工具：
  *   - 端点探测（/health、/status）
  *   - master.mdb SQL（/mdb/raw?sql=）
- *   - 插件诊断端点（/debug/*、/api/*）
+ *   - 插件诊断端点：debug 与 api 两组
  *
  * 安全约束：
  *   - 仅 GET，且路径必须在白名单前缀内
