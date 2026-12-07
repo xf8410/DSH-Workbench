@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -174,22 +175,42 @@ fun RemoteWorkspaceScreen(
                 }
             }
 
-            is RemoteWorkspaceController.State.File -> Column(Modifier.fillMaxSize()) {
-                Text(
-                    current.path,
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = DshType.tiny10, color = c.labelCaption,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (current.text == null) {
-                    EmptyNote("这不是 UTF-8 文本（${current.bytes} 字节），不能在这里显示")
-                } else {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Text("只读显示；写回远端还没有实现。", style = DshType.xs13, color = c.labelTertiary)
-                        if (current.truncated) {
-                            Text("文件较大，只读了前 ${current.bytes} 字节。", style = DshType.xs13, color = c.labelTertiary)
+            is RemoteWorkspaceController.State.File -> {
+                var draft by remember(current.path, current.version) { mutableStateOf(current.text.orEmpty()) }
+                val dirty = current.editable && draft != current.text
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    Text(
+                        current.path, style = DshType.tiny10, color = c.labelCaption,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (current.text == null) {
+                        EmptyNote("这不是 UTF-8 文本（${current.bytes} 字节），不能在这里显示")
+                    } else {
+                        Text(
+                            if (current.truncated) "文件较大，只读了前 ${current.bytes} 字节，不能保存" else "保存只在远端版本未变时写入",
+                            style = DshType.xs13, color = c.labelTertiary,
+                        )
+                        DInput(
+                            draft, { draft = it },
+                            Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                            placeholder = "文件内容",
+                            singleLine = false,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DButton(
+                                "保存", { run { controller.save(draft) } },
+                                variant = BtnVariant.Primary,
+                                enabled = dirty && current.editable && !busy,
+                            )
+                            DButton(
+                                "放弃修改", { draft = current.text.orEmpty() },
+                                variant = BtnVariant.Ghost, enabled = dirty && !busy,
+                            )
                         }
-                        Text(current.text, style = DshType.mono13, color = c.labelPrimary)
+                        Text(
+                            "SFTP 没有条件写：只能比较读取时的时间与大小，同一秒内的改动检测不到。",
+                            style = DshType.tiny10, color = c.labelTertiary,
+                        )
                     }
                 }
             }
