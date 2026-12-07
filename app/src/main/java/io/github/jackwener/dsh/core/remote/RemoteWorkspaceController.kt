@@ -55,7 +55,7 @@ internal class RemoteWorkspaceController(
             _state.value = State.Failed(e.message ?: "主机格式无效")
             return@withLock
         }
-        closeLocked()
+        closeSession()
         target = parsed
         _state.value = State.Connecting
         val secret = password.toCharArray()
@@ -92,7 +92,7 @@ internal class RemoteWorkspaceController(
     }
 
     suspend fun open(entry: RemoteEntry) = lock.withLock {
-        val current = (state.value as? State.Browser) ?: return@withLock
+        val current = _state.value as? State.Browser ?: return@withLock
         val path = try {
             RemotePaths.resolve(current.directory, entry.name)
         } catch (e: IllegalArgumentException) {
@@ -102,30 +102,32 @@ internal class RemoteWorkspaceController(
         if (entry.directory) openLocked(path) else readLocked(path)
     }
 
+    /** Back to the parent directory, never above the workspace root. */
     suspend fun up() = lock.withLock {
-        val current = (state.value as? State.Browser) ?: (state.value as? State.File)?.let { null } ?: return@withLock
+        val current = _state.value as? State.Browser ?: return@withLock
         val root = target?.directory ?: return@withLock
         val parent = RemoteListing.parent(root, current.directory) ?: return@withLock
-        openLocked(parent)
+        if (parent != current.directory) openLocked(parent)
     }
 
+    /** From a file back to the directory that holds it. */
     suspend fun closeFile() = lock.withLock {
-        val current = state.value as? State.File ?: return@withLock
+        val current = _state.value as? State.File ?: return@withLock
         val root = target?.directory ?: return@withLock
-        val parent = RemoteListing.parent(root, current.path) ?: root
-        openLocked(parent)
+        openLocked(RemoteListing.parent(root, current.path) ?: root)
     }
 
-    fun disconnect() = closeLocked()
+    fun disconnect() = closeSession()
 
-    private fun closeLocked() {
+    private fun closeSession() {
         runCatching { session?.close() }
         session = null
         if (_state.value !is State.Failed) _state.value = State.Idle
     }
 
     private fun openLocked(directory: String) {
-        val active = session ?: run {
+        val active = session
+        if (active == null) {
             _state.value = State.Failed("连接已断开")
             return
         }
@@ -137,7 +139,8 @@ internal class RemoteWorkspaceController(
     }
 
     private fun readLocked(path: String) {
-        val active = session ?: run {
+        val active = session
+        if (active == null) {
             _state.value = State.Failed("连接已断开")
             return
         }
