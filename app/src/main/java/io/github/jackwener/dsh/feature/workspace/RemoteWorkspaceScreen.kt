@@ -20,26 +20,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DTopBar
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.EmptyNote
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
-import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.remote.RemoteConnector
-import io.github.jackwener.dsh.core.remote.RemoteEntry
 import io.github.jackwener.dsh.core.remote.RemoteWorkspaceController
 import io.github.jackwener.dsh.core.remote.SshJschTransport
 import io.github.jackwener.dsh.core.remote.SshPins
@@ -69,10 +64,9 @@ fun RemoteWorkspaceScreen(
     }
     DisposableEffect(controller) { onDispose { controller.disconnect() } }
 
-    var password by rememberSaveable(host) { mutableStateOf("") }
+    var password by rememberSaveable(host, directory) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var approving by remember { mutableStateOf<RemoteWorkspaceController.State.NeedsApproval?>(null) }
-    val state by controller.state.collectAsStateWithLifecycleCompat()
+    val state by controller.state.collectAsStateWithLifecycle()
     val target = remember(host, directory) { WorkspaceTarget(host, directory) }
 
     fun run(block: suspend () -> Unit) {
@@ -83,21 +77,19 @@ fun RemoteWorkspaceScreen(
                 block()
             } finally {
                 busy = false
+                // The password is not kept after an attempt; the user retypes it if it failed.
+                password = ""
             }
         }
     }
 
-    val connect = {
-        run { controller.connect(target, password) }
-    }
+    val connect: () -> Unit = { run { controller.connect(target, password) } }
 
     val back: () -> Unit = {
         when (val current = state) {
             is RemoteWorkspaceController.State.File -> run { controller.closeFile() }
-            is RemoteWorkspaceController.State.Browser -> {
-                val root = directory
-                if (current.directory == root) onBack() else run { controller.up() }
-            }
+            is RemoteWorkspaceController.State.Browser ->
+                if (current.directory == directory) onBack() else run { controller.up() }
             else -> {
                 controller.disconnect()
                 onBack()
@@ -108,10 +100,7 @@ fun RemoteWorkspaceScreen(
     Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding().navigationBarsPadding()) {
         DTopBar(title, back) {
             if (state !is RemoteWorkspaceController.State.Idle) {
-                DButton(
-                    "断开", { controller.disconnect() },
-                    variant = BtnVariant.Ghost, size = BtnSize.Sm,
-                )
+                DButton("断开", { controller.disconnect() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
             }
         }
 
@@ -132,14 +121,12 @@ fun RemoteWorkspaceScreen(
                     password, { password = it }, Modifier.fillMaxWidth(),
                     placeholder = "SSH 口令", secret = true,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton(
-                        if (state is RemoteWorkspaceController.State.Connecting) "连接中" else "连接",
-                        { connect() },
-                        variant = BtnVariant.Primary,
-                        enabled = password.isNotEmpty() && !busy,
-                    )
-                }
+                DButton(
+                    if (current is RemoteWorkspaceController.State.Connecting) "连接中" else "连接",
+                    connect,
+                    variant = BtnVariant.Primary,
+                    enabled = password.isNotEmpty() && !busy,
+                )
             }
 
             is RemoteWorkspaceController.State.NeedsApproval -> Column(
@@ -150,7 +137,7 @@ fun RemoteWorkspaceScreen(
                 Text(current.alias, style = DshType.mono13, color = c.labelSecondary)
                 Text(current.pin, style = DshType.mono13, color = c.labelPrimary)
                 Text(
-                    "只有你确认这台主机时才对。指纹以后变了会直接拒绝，不会再询问。",
+                    "只有确认这是你要连接的主机时才继续。指纹以后变化会直接拒绝，不再询问。",
                     style = DshType.xs13, color = c.labelTertiary,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +145,9 @@ fun RemoteWorkspaceScreen(
                     DButton(
                         "确认并连接",
                         { run { controller.approveAndConnect(target, current.pin, password) } },
-                        variant = BtnVariant.Primary, enabled = !busy,
+                        variant = BtnVariant.Primary,
+                        // 口令在上一次尝试后已清空：要求重新输入，避免用空口令重试。
+                        enabled = !busy && password.isNotEmpty(),
                     )
                 }
             }
@@ -168,7 +157,8 @@ fun RemoteWorkspaceScreen(
                     Text(
                         current.directory,
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = DshType.tiny10, color = c.labelCaption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = DshType.tiny10, color = c.labelCaption,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (current.entries.isEmpty()) {
@@ -188,20 +178,16 @@ fun RemoteWorkspaceScreen(
                 Text(
                     current.path,
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = DshType.tiny10, color = c.labelCaption, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = DshType.tiny10, color = c.labelCaption,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                when {
-                    current.text == null -> EmptyNote("这不是 UTF-8 文本（${current.bytes} 字节），不能在这里显示")
-                    else -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Text(
-                            "只读显示；保存到远端还没有实现。",
-                            style = DshType.xs13, color = c.labelTertiary,
-                        )
+                if (current.text == null) {
+                    EmptyNote("这不是 UTF-8 文本（${current.bytes} 字节），不能在这里显示")
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text("只读显示；写回远端还没有实现。", style = DshType.xs13, color = c.labelTertiary)
                         if (current.truncated) {
-                            Text(
-                                "文件较大，只读了前 ${current.bytes} 字节。",
-                                style = DshType.xs13, color = c.labelTertiary,
-                            )
+                            Text("文件较大，只读了前 ${current.bytes} 字节。", style = DshType.xs13, color = c.labelTertiary)
                         }
                         Text(current.text, style = DshType.mono13, color = c.labelPrimary)
                     }
@@ -213,23 +199,8 @@ fun RemoteWorkspaceScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 EmptyNote(current.message)
-                DButton("重试连接", { connect() }, variant = BtnVariant.Outline, enabled = !busy)
+                DButton("重新输入口令连接", connect, variant = BtnVariant.Outline, enabled = password.isNotEmpty() && !busy)
             }
         }
     }
-
-    approving?.let { shown ->
-        DDialog({ approving = null }, "确认主机指纹？", buttons = {
-            DButton("取消", { approving = null }, variant = BtnVariant.Outline)
-        }) { Text(shown.pin, style = DshType.mono13) }
-    }
-
-    if (state is RemoteWorkspaceController.State.Connecting) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) { Spinner() }
-    }
 }
-
-/** Local alias so this file does not depend on which lifecycle-compose artifact is on the classpath. */
-@Composable
-private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateWithLifecycleCompat() =
-    androidx.lifecycle.compose.collectAsStateWithLifecycle(this)
