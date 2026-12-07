@@ -41,12 +41,14 @@ class RemoteWorkspaceControllerTest {
                 override fun read(path: String, limit: Int, checkActive: () -> Unit) =
                     files[path] ?: throw IllegalArgumentException("no such file: $path")
                 override fun stat(path: String): RemoteFileVersion? = version
+
                 override fun write(path: String, bytes: ByteArray, expected: RemoteFileVersion?): RemoteWriteResult {
                     val custom = writeResult
                     if (custom != null) return custom(path, bytes, expected)
                     files[path] = bytes
                     return RemoteWriteResult.Ok(version)
                 }
+
                 override fun close() { closed++ }
             }
         }
@@ -62,6 +64,12 @@ class RemoteWorkspaceControllerTest {
         return c
     }
 
+    private fun oneFileFake(text: String = "old\n") = Fake(
+        pin,
+        files = mutableMapOf("/srv/app/main.kt" to text.toByteArray()),
+        dirs = mapOf("/srv/app" to listOf(RemoteEntry("main.kt", false, text.toByteArray().size.toLong()))),
+    ).also { it.version = v1 }
+
     @Test fun firstContactNeedsApprovalAndSendsNoPassword() = runBlocking {
         val fake = Fake(pin)
         val c = controller(fake)
@@ -76,8 +84,7 @@ class RemoteWorkspaceControllerTest {
             pin,
             dirs = mapOf("/srv/app" to listOf(RemoteEntry("src", true, 0), RemoteEntry("README.md", false, 12))),
         )
-        val c = connected(fake)
-        val browser = c.state.value as RemoteWorkspaceController.State.Browser
+        val browser = connected(fake).state.value as RemoteWorkspaceController.State.Browser
         assertEquals("/srv/app", browser.directory)
         assertEquals(listOf("src", "README.md"), browser.entries.map { it.name })
         assertEquals(1, fake.auths)
@@ -100,12 +107,7 @@ class RemoteWorkspaceControllerTest {
     }
 
     @Test fun aFileIsReadAsTextAndDisconnectClosesTheSession() = runBlocking {
-        val fake = Fake(
-            pin,
-            files = mutableMapOf("/srv/app/main.kt" to "fun main() {}\n".toByteArray()),
-            dirs = mapOf("/srv/app" to listOf(RemoteEntry("main.kt", false, 14))),
-        )
-        fake.version = v1
+        val fake = oneFileFake("fun main() {}\n")
         val c = connected(fake)
         c.open((c.state.value as RemoteWorkspaceController.State.Browser).entries.single())
         val file = c.state.value as RemoteWorkspaceController.State.File
@@ -135,20 +137,12 @@ class RemoteWorkspaceControllerTest {
     }
 
     @Test fun savingWritesWithTheReadVersionAndKeepsTheNewOne() = runBlocking {
-        val fake = Fake(
-            pin,
-            files = mutableMapOf("/srv/app/main.kt" to "old\n".toByteArray()),
-            dirs = mapOf("/srv/app" to listOf(RemoteEntry("main.kt", false, 4))),
-        )
-        fake.version = v1
-        fake.writeResult = { _, bytes, expected ->
-            assertEquals("the save must carry the version that was read", v1, expected)
+        val fake = oneFileFake()
+        fake.writeResult = { _, _, expected ->
+            // The save must carry the version that was read, not "whatever is there now".
+            assertEquals(v1, expected)
             fake.version = v2
-            RemoteWriteResult.Ok(v2).also { fake.writeResult = null }.let {
-                // The fake stores the bytes for a later read; the return value is what matters here.
-                fake.version = v2
-                RemoteWriteResult.Ok(v2)
-            }
+            RemoteWriteResult.Ok(v2)
         }
         val c = connected(fake)
         c.open((c.state.value as RemoteWorkspaceController.State.Browser).entries.single())
@@ -159,12 +153,7 @@ class RemoteWorkspaceControllerTest {
     }
 
     @Test fun aConflictLeavesTheBufferAndSaysSo() = runBlocking {
-        val fake = Fake(
-            pin,
-            files = mutableMapOf("/srv/app/main.kt" to "old\n".toByteArray()),
-            dirs = mapOf("/srv/app" to listOf(RemoteEntry("main.kt", false, 4))),
-        )
-        fake.version = v1
+        val fake = oneFileFake()
         val c = connected(fake)
         c.open((c.state.value as RemoteWorkspaceController.State.Browser).entries.single())
         fake.writeResult = { _, _, _ -> RemoteWriteResult.Conflict(v2) }
@@ -174,12 +163,7 @@ class RemoteWorkspaceControllerTest {
     }
 
     @Test fun anUnknownAcknowledgementIsNeverReportedAsSuccess() = runBlocking {
-        val fake = Fake(
-            pin,
-            files = mutableMapOf("/srv/app/main.kt" to "old\n".toByteArray()),
-            dirs = mapOf("/srv/app" to listOf(RemoteEntry("main.kt", false, 4))),
-        )
-        fake.version = v1
+        val fake = oneFileFake()
         val c = connected(fake)
         c.open((c.state.value as RemoteWorkspaceController.State.Browser).entries.single())
         fake.writeResult = { _, _, _ -> RemoteWriteResult.Unknown("写入可能没有完成") }
