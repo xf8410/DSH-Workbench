@@ -132,7 +132,8 @@ internal class RemoteWorkspaceController(
             return
         }
         _state.value = try {
-            State.Browser(directory, active.list(directory))
+            // Prepared again here: a transport bug must not be able to put ".." or a control character on screen.
+            State.Browser(directory, RemoteListing.prepare(active.list(directory)))
         } catch (e: Exception) {
             State.Failed(readFailure(e))
         }
