@@ -12,7 +12,8 @@ class RemotePathsTest {
         assertEquals("/srv/app/src/Main.kt", RemotePaths.resolve("/srv/app", "src/Main.kt"))
         assertEquals("/srv/app/src/Main.kt", RemotePaths.resolve("/srv/app/", "src//./Main.kt"))
         assertEquals("/app", RemotePaths.resolve("/", "app"))
-        assertEquals("/srv/app", RemotePaths.resolve("/srv//app/", "sub/..")) // refused, see below
+        // ".." is refused even though it would land back inside the root.
+        assertThrows(IllegalArgumentException::class.java) { RemotePaths.resolve("/srv/app", "sub/..") }
     }
 
     @Test fun escapingTheWorkspaceOrPassingAnAbsolutePathIsRefused() {
