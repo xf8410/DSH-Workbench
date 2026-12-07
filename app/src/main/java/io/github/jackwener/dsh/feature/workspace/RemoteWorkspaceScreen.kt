@@ -77,8 +77,9 @@ fun RemoteWorkspaceScreen(
                 block()
             } finally {
                 busy = false
-                // The password is not kept after an attempt; the user retypes it if it failed.
-                password = ""
+                // Connected: the password is no longer needed. Otherwise it stays so the user can
+                // approve a fingerprint or retry without retyping it.
+                if (controller.state.value is RemoteWorkspaceController.State.Browser) password = ""
             }
         }
     }
@@ -146,7 +147,6 @@ fun RemoteWorkspaceScreen(
                         "确认并连接",
                         { run { controller.approveAndConnect(target, current.pin, password) } },
                         variant = BtnVariant.Primary,
-                        // 口令在上一次尝试后已清空：要求重新输入，避免用空口令重试。
                         enabled = !busy && password.isNotEmpty(),
                     )
                 }
@@ -199,7 +199,7 @@ fun RemoteWorkspaceScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 EmptyNote(current.message)
-                DButton("重新输入口令连接", connect, variant = BtnVariant.Outline, enabled = password.isNotEmpty() && !busy)
+                DButton("重试连接", connect, variant = BtnVariant.Outline, enabled = password.isNotEmpty() && !busy)
             }
         }
     }
