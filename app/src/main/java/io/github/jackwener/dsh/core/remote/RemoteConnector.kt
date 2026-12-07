@@ -19,8 +19,8 @@ internal class RemoteProtocolException(message: String, cause: Throwable? = null
  * The transport contract. [open] may only establish TCP and read the host key; the password is handed
  * over exclusively through [Session.authenticate], so a wrong or unapproved host can never receive it.
  *
- * Directory listing and file reading have no silent default: a transport that cannot do them says so
- * instead of showing the remote project as empty.
+ * Listing, reading and writing have no silent default: a transport that cannot do them says so
+ * instead of showing the remote project as empty or pretending a save worked.
  */
 internal interface RemoteTransport {
     fun open(target: RemoteTarget, limits: RemoteLimits): Session
@@ -39,6 +39,14 @@ internal interface RemoteTransport {
         /** Up to [limit] bytes plus one marker byte, so a caller can tell "ends here" from "was cut here". */
         fun read(path: String, limit: Int, checkActive: () -> Unit = {}): ByteArray =
             throw UnsupportedOperationException("这个连接不支持读取文件")
+
+        /** The file's current version, or null when it does not exist. */
+        fun stat(path: String): RemoteFileVersion? =
+            throw UnsupportedOperationException("这个连接不支持写入文件")
+
+        /** Best effort: see [RemoteWritePolicy]. A failed acknowledgement is never retried here. */
+        fun write(path: String, bytes: ByteArray, expected: RemoteFileVersion?): RemoteWriteResult =
+            throw UnsupportedOperationException("这个连接不支持写入文件")
     }
 }
 
