@@ -19,7 +19,7 @@ internal object RemotePaths {
         val parts = relative.split('/').filter { it.isNotEmpty() && it != "." }
         require(parts.isNotEmpty() && parts.none { it == ".." }) { "路径不能跳出工作区" }
         require(parts.size <= MAX_SEGMENTS) { "目录层级过深" }
-        val joined = listOf(base.trimEnd('/')) .plus(parts).joinToString("/")
+        val joined = listOf(base.trimEnd('/')).plus(parts).joinToString("/")
         require(joined.length <= MAX_LENGTH) { "路径过长" }
         return joined
     }
@@ -41,15 +41,27 @@ internal object RemotePaths {
     fun looksBinary(bytes: ByteArray): Boolean = bytes.any { it == 0.toByte() }
 }
 
-/** Remote text limits are the same as the editor's: refuse rather than truncate a file silently. */
+/**
+ * Remote text handling. `text == null` means "this is not UTF-8 text" and must be shown as such —
+ * never as an empty file, which would look like the file was blank and invite an overwrite.
+ */
 internal object RemoteText {
-    data class View(val text: String, val bytes: Int, val truncated: Boolean)
+    data class View(val text: String?, val bytes: Int, val truncated: Boolean) {
+        val readable: Boolean get() = text != null
+    }
 
     fun decode(bytes: ByteArray, limit: Int = RemoteLimits.MAX_FILE_BYTES): View {
         require(limit >= 0)
-        val slice = if (bytes.size <= limit) bytes else bytes.copyOf(limit)
-        val text = Charsets.UTF_8.newDecoder()
-        val decoded = runCatching { text.decode(java.nio.ByteBuffer.wrap(slice)).toString() }.getOrNull()
-        return View(decoded ?: "", slice.size, bytes.size > limit)
+        val truncated = bytes.size > limit
+        val slice = if (truncated) bytes.copyOf(limit) else bytes
+        val decoded = runCatching {
+            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(slice)).toString()
+        }.getOrNull()
+        // A cut at the limit can split a multi-byte character: that is truncation, not a binary file.
+        val text = decoded ?: if (truncated) runCatching {
+            val end = slice.size
+            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(slice, 0, end - 1)).toString()
+        }.getOrNull() else null
+        return View(text, slice.size, truncated)
     }
 }
