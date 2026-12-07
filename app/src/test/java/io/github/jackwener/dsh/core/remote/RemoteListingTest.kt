@@ -40,9 +40,10 @@ class RemoteListingTest {
     }
 
     @Test fun aParentStaysInsideTheRoot() {
-        assertEquals(null, RemoteListing.parent("/srv/app", "/srv/app"))
+        assertNull(RemoteListing.parent("/srv/app", "/srv/app"))
         assertEquals("/srv/app", RemoteListing.parent("/srv/app", "/srv/app/src"))
-        assertEquals("/srv/app/src", RemoteListing.parent("/srv/app", "/srv/app/src/main/Main.kt"))
+        // The parent of a file is the directory that holds it.
+        assertEquals("/srv/app/src/main", RemoteListing.parent("/srv/app", "/srv/app/src/main/Main.kt"))
         assertThrows(IllegalArgumentException::class.java) {
             RemoteListing.parent("/srv/app", "/etc/passwd")
         }
