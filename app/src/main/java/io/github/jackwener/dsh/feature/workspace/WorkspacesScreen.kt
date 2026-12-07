@@ -63,9 +63,6 @@ import io.github.jackwener.dsh.core.workspace.Workspace
 import java.text.Collator
 import java.util.Collections
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PROJECTS = "/sdcard/Projects"
 private val HOST_EXAMPLES = listOf("dev-example", "build-example", "user@host.example.invalid")
@@ -80,7 +77,7 @@ private enum class WorkspaceSort(val label: String) {
 fun WorkspacesScreen(
     onBack: () -> Unit,
     onOpenFiles: (path: String) -> Unit,
-    onOpenChat: (id: String) -> Unit,
+    onOpenSession: (sessionId: String) -> Unit,
     vm: WorkspacesViewModel = hiltViewModel(),
 ) {
     val c = Dsh.colors
@@ -88,6 +85,7 @@ fun WorkspacesScreen(
     val workspaces by vm.workspaces.collectAsStateWithLifecycle()
     val activeId by vm.activeId.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val readySession by vm.openSession.collectAsStateWithLifecycle()
 
     var search by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(WorkspaceSort.Recent) }
@@ -96,7 +94,7 @@ fun WorkspacesScreen(
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
-    val openChat by rememberUpdatedState(onOpenChat)
+    val openSession by rememberUpdatedState(onOpenSession)
 
     val active = workspaces.firstOrNull { it.id == activeId && it.enabled }
     val selected = workspaces.firstOrNull { it.id == selectedId }
@@ -153,17 +151,15 @@ fun WorkspacesScreen(
 
     LaunchedEffect(vm, pendingChatId) {
         val id = pendingChatId ?: return@LaunchedEffect
-        vm.activate(id)
-        // activate 异步写入设置；确认生效后再离开持有 ViewModel 的页面。
-        val ready = withTimeoutOrNull(10_000L) {
-            combine(vm.activeId, vm.workspaces) { current, rows ->
-                current == id && rows.any { it.id == id && it.enabled }
-            }.first { it }
-        } == true
-        if (pendingChatId != id) return@LaunchedEffect
         pendingChatId = null
-        if (ready) openChat(id)
-        else if (vm.notice.value == null) feedback = "未能确认工作区已切换，请重试"
+        // 只决定打开哪个会话；有任务运行时 ViewModel 会拒绝切换而不是停掉引擎。
+        vm.chatWith(id)
+    }
+
+    LaunchedEffect(readySession) {
+        val session = readySession ?: return@LaunchedEffect
+        vm.consumeOpenSession()
+        openSession(session)
     }
 
     LaunchedEffect(feedback) {
@@ -206,7 +202,7 @@ fun WorkspacesScreen(
 
         if (active?.isRemote == true) {
             Text(
-                "远程工作区：Agent 会用 SSH 在该目录下执行（需要本机有 ssh 与已配置的密钥或密码）",
+                "远程工作区：还没有接通 SSH，浏览、聊天与执行都不可用，也不会悄悄改到本地目录运行",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 style = DshType.xs13, color = c.labelSecondary,
             )
@@ -233,7 +229,7 @@ fun WorkspacesScreen(
                         style = DshType.s14m, color = c.labelPrimary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Text("新会话在下条消息前切换目录（引擎会重启一次）", style = DshType.xs13, color = c.labelTertiary)
+                    Text("每个目录有自己的会话；有任务运行时不会重启引擎", style = DshType.xs13, color = c.labelTertiary)
                 }
             }
 
@@ -298,10 +294,13 @@ fun WorkspacesScreen(
                                 variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !w.isRemote,
                             )
                             DButton(
-                                if (pendingChatId == w.id) "切换中" else "聊天",
-                                { pendingChatId = w.id },
+                                "聊天",
+                                {
+                                    pendingChatId = null
+                                    vm.chatWith(w.id)
+                                },
                                 variant = BtnVariant.Ghost, size = BtnSize.Sm,
-                                enabled = w.enabled && pendingChatId == null,
+                                enabled = w.enabled && !w.isRemote && pendingChatId == null,
                             )
                             if (sort == WorkspaceSort.Manual) {
                                 IconBtn(
@@ -365,7 +364,7 @@ fun WorkspacesScreen(
                     DButton("删除", { vm.delete(w.id); close() }, variant = BtnVariant.Danger)
                 },
             ) {
-                Text("从工作区列表移除“${w.title}”，不会删除目录中的文件。", style = DshType.s14, color = c.labelSecondary)
+                Text("从工作区列表移除“${w.title}”，不会删除目录中的文件。聊天记录保留在会话列表。", style = DshType.s14, color = c.labelSecondary)
             }
         }
         WorkspaceDialog.Add, WorkspaceDialog.Edit -> {
@@ -421,7 +420,7 @@ private fun WorkspaceEditor(
                 Text("主机", style = DshType.xs13m, color = c.labelSecondary)
                 DInput(host, { host = it }, Modifier.fillMaxWidth(), placeholder = "user@host 或 SSH 别名")
                 Text(
-                    "SSH 别名说明：可以填 user@host，也可以填 ~/.ssh/config 中已配置的别名。下方仅为示例。",
+                    "远程条目只保存主机与目录；还没有接通 SSH，不能浏览或运行。",
                     style = DshType.xs13, color = c.labelTertiary,
                 )
                 Row(
