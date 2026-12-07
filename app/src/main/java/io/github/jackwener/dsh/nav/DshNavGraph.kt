@@ -40,7 +40,13 @@ import io.github.jackwener.dsh.feature.settings.SettingsSectionScreen
 import io.github.jackwener.dsh.feature.settings.shellAccessOf
 import io.github.jackwener.dsh.feature.workbench.WorkbenchScreen
 import io.github.jackwener.dsh.feature.workspace.CodeEditorScreen
+import io.github.jackwener.dsh.feature.workspace.RemoteWorkspaceScreen
 import io.github.jackwener.dsh.feature.workspace.WorkspacesScreen
+import kotlinx.serialization.Serializable
+
+/** A manual SSH workspace: its own page, so opening the list never opens a connection. */
+@Serializable
+data class RemoteWorkspaceRoute(val title: String, val host: String, val directory: String)
 
 /**
  * Every page of the app as a destination; home is the fixed start. Pages get Back
@@ -73,7 +79,14 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             onOpenFiles = { path -> nav.navigate(EditorRoute(path)) },
             // The project's own conversation, picked by the page; home shows it instead of the last one.
             onOpenSession = { sessionId -> home().open(sessionId); nav.toHome() },
+            onOpenRemote = { workspace ->
+                nav.navigate(RemoteWorkspaceRoute(workspace.title, workspace.host, workspace.path))
+            },
         )
+    }
+    composable<RemoteWorkspaceRoute> { e ->
+        val route = e.toRoute<RemoteWorkspaceRoute>()
+        RemoteWorkspaceScreen(route.title, route.host, route.directory, onBack = { nav.up(e) })
     }
     composable<EditorRoute> { e ->
         CodeEditorScreen(e.toRoute<EditorRoute>().path, onBack = { nav.up(e) })
