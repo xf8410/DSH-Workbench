@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.core.remote
 
 import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
@@ -8,6 +9,7 @@ import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.UserInfo
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
 
@@ -71,10 +73,25 @@ private class BoundedSink(private val limit: Int) : OutputStream() {
     override fun toString(): String = buffer.toString(Charsets.UTF_8.name())
 }
 
+private fun readCapped(input: InputStream, cap: Int, checkActive: () -> Unit): ByteArray {
+    val buffer = ByteArray(8 * 1024)
+    val out = ByteArrayOutputStream(minOf(cap, 64 * 1024))
+    while (out.size() < cap) {
+        checkActive()
+        val n = input.read(buffer, 0, minOf(buffer.size, cap - out.size()))
+        if (n < 0) break
+        if (n > 0) out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
+}
+
 /**
  * JSch-backed transport for one manual connection. [open] exchanges keys only, without a password;
  * [RemoteTransport.Session.authenticate] opens a second connection whose key must match the same pin
  * and only then sends the password. No known-hosts file, no agent, no keyboard-interactive, no retry.
+ *
+ * Listing and reading go through SFTP (never a shell command), so a hostile file name is data rather
+ * than something a shell could interpret.
  */
 internal class SshJschTransport : RemoteTransport {
 
@@ -152,6 +169,39 @@ internal class SshJschTransport : RemoteTransport {
                     stderr = err.toString(),
                     truncated = out.truncated || err.truncated,
                 )
+            } finally {
+                runCatching { channel.disconnect() }
+            }
+        }
+
+        override fun list(directory: String, checkActive: () -> Unit): List<RemoteEntry> {
+            val dir = RemotePaths.normalize(directory)
+            val raw = ArrayList<RemoteEntry>()
+            withSftp(checkActive) { channel ->
+                for (entry in channel.ls(dir)) {
+                    checkActive()
+                    val attrs = entry.attrs ?: continue
+                    raw += RemoteEntry(entry.filename, attrs.isDir, attrs.size)
+                }
+            }
+            return RemoteListing.prepare(raw)
+        }
+
+        override fun read(path: String, limit: Int, checkActive: () -> Unit): ByteArray {
+            val target = RemotePaths.normalize(path)
+            val cap = minOf(limit.coerceAtLeast(0), RemoteLimits.MAX_FILE_BYTES) + 1
+            return withSftp(checkActive) { channel ->
+                channel.get(target).use { input -> readCapped(input, cap, checkActive) }
+            }
+        }
+
+        private fun <T> withSftp(checkActive: () -> Unit, block: (ChannelSftp) -> T): T {
+            val session = active ?: throw IllegalStateException("未认证")
+            checkActive()
+            val channel = session.openChannel("sftp") as ChannelSftp
+            try {
+                channel.connect(limits.connectTimeoutMs)
+                return block(channel)
             } finally {
                 runCatching { channel.disconnect() }
             }
