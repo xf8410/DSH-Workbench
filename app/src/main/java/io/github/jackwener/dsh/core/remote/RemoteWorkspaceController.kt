@@ -36,7 +36,16 @@ internal class RemoteWorkspaceController(
 
         data class Browser(val directory: String, val entries: List<RemoteEntry>) : State
 
-        data class File(val path: String, val text: String?, val truncated: Boolean, val bytes: Int) : State
+        /** [version] is what a save compares against; null means the host could not report one. */
+        data class File(
+            val path: String,
+            val text: String?,
+            val truncated: Boolean,
+            val bytes: Int,
+            val version: RemoteFileVersion? = null,
+        ) : State {
+            val editable: Boolean get() = text != null && !truncated
+        }
 
         data class Failed(val message: String) : State
     }
@@ -102,6 +111,32 @@ internal class RemoteWorkspaceController(
         if (entry.directory) openLocked(path) else readLocked(path)
     }
 
+    /**
+     * Save the file that is on screen. Only attempted when the host still reports the version that was
+     * read; a conflict or an unknown acknowledgement leaves the buffer alone and says so.
+     */
+    suspend fun save(text: String) = lock.withLock {
+        val current = _state.value as? State.File ?: return@withLock
+        if (!current.editable) {
+            _state.value = State.Failed("这个文件不能在这里保存")
+            return@withLock
+        }
+        val active = session
+        if (active == null) {
+            _state.value = State.Failed("连接已断开")
+            return@withLock
+        }
+        _state.value = try {
+            when (val result = active.write(current.path, text.toByteArray(Charsets.UTF_8), current.version)) {
+                is RemoteWriteResult.Ok -> current.copy(text = text, version = result.version, bytes = text.toByteArray().size)
+                is RemoteWriteResult.Conflict -> State.Failed("文件已被别处修改或删除，本次没有写入；请重新打开再改")
+                is RemoteWriteResult.Unknown -> State.Failed(result.reason)
+            }
+        } catch (e: Exception) {
+            State.Failed(readFailure(e))
+        }
+    }
+
     /** Back to the parent directory, never above the workspace root. */
     suspend fun up() = lock.withLock {
         val current = _state.value as? State.Browser ?: return@withLock
@@ -147,11 +182,12 @@ internal class RemoteWorkspaceController(
         }
         _state.value = try {
             val bytes = active.read(path, RemoteLimits.MAX_FILE_BYTES)
+            val version = runCatching { active.stat(path) }.getOrNull()
             if (RemotePaths.looksBinary(bytes)) {
-                State.File(path, text = null, truncated = false, bytes = bytes.size)
+                State.File(path, text = null, truncated = false, bytes = bytes.size, version = version)
             } else {
                 val view = RemoteText.decode(bytes, RemoteLimits.MAX_FILE_BYTES)
-                State.File(path, view.text, view.truncated, view.bytes)
+                State.File(path, view.text, view.truncated, view.bytes, version)
             }
         } catch (e: Exception) {
             State.Failed(readFailure(e))
