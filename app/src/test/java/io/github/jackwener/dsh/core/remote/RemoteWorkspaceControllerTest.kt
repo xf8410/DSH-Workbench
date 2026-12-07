@@ -50,6 +50,7 @@ class RemoteWorkspaceControllerTest {
         c.connect(workspace, "secret")
         assertEquals(RemoteWorkspaceController.State.NeedsApproval("[host.example]:2222", pin), c.state.value)
         assertEquals(0, fake.auths)
+        // The probe connection is closed instead of being left open for a later password.
         assertEquals(1, fake.closed)
     }
 
@@ -106,7 +107,9 @@ class RemoteWorkspaceControllerTest {
         c.disconnect()
         assertNull(c.state.value as? RemoteWorkspaceController.State.File)
         assertEquals(RemoteWorkspaceController.State.Idle, c.state.value)
-        assertEquals(1, fake.closed)
+        // Two connections were made (probe, then the authenticated one); both are closed by now.
+        assertEquals(2, fake.closed)
+        assertEquals(2, fake.opens)
     }
 
     @Test fun aBinaryFileIsShownAsUnreadableNotEmpty() = runBlocking {
