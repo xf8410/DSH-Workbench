@@ -25,11 +25,15 @@ sqliteJdbc = "3.41.2.2"
 playServicesLocation = "21.4.0"
 pdfboxAndroid = "2.0.27.0"
 mlkitTextChinese = "16.0.1"
+# Manual SSH workspaces: upstream JSch (com.jcraft.jsch), pinned exactly. Not a daemon: one user-created
+# connection at a time, verified against a pinned host-key digest before a password is sent.
+jsch = "0.2.26"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
