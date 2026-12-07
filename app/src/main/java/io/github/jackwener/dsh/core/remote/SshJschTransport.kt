@@ -190,46 +190,47 @@ internal class SshJschTransport : RemoteTransport {
         }
 
         override fun read(path: String, limit: Int, checkActive: () -> Unit): ByteArray {
-            val target = RemotePaths.normalize(path)
+            val path0 = RemotePaths.normalize(path)
             val cap = minOf(limit.coerceAtLeast(0), RemoteLimits.MAX_FILE_BYTES) + 1
             return withSftp(checkActive) { channel ->
-                channel.get(target).use { input -> readCapped(input, cap, checkActive) }
+                channel.get(path0).use { input -> readCapped(input, cap, checkActive) }
             }
         }
 
         override fun stat(path: String): RemoteFileVersion? {
-            val target = RemotePaths.normalize(path)
-            return withSftp({}) { channel -> versionOf(channel, target) }
+            val path0 = RemotePaths.normalize(path)
+            return withSftp({}) { channel -> versionOf(channel, path0) }
         }
 
         override fun write(path: String, bytes: ByteArray, expected: RemoteFileVersion?): RemoteWriteResult {
-            val target = RemotePaths.normalize(path)
+            val path0 = RemotePaths.normalize(path)
             if (bytes.size > RemoteLimits.MAX_FILE_BYTES) {
                 return RemoteWriteResult.Unknown("文件超过 ${RemoteLimits.MAX_FILE_BYTES} 字节上限，没有写入")
             }
             return withSftp({}) { channel ->
-                val current = versionOf(channel, target)
+                val current = versionOf(channel, path0)
                 val conflict = RemoteWritePolicy.conflict(expected, current)
                 if (conflict != null) {
                     conflict
                 } else {
                     // Upload next to the target, then rename: a half-uploaded file never becomes the file.
-                    val temp = "$target.dsh-tmp-${System.nanoTime()}"
+                    val temp = "$path0.dsh-tmp-${System.nanoTime()}"
                     var uploaded = false
-                    try {
+                    val failure = try {
                         channel.put(ByteArrayInputStream(bytes), temp)
                         uploaded = true
-                        channel.rename(temp, target)
+                        channel.rename(temp, path0)
+                        null
                     } catch (e: Exception) {
                         if (uploaded) runCatching { channel.rm(temp) }
-                        // The upload may already have reached the host: nothing is retried automatically.
-                        RemoteWriteResult.Unknown("写入可能没有完成：${e.message ?: e.javaClass.simpleName}")
-                    }.let { result ->
-                        if (result is RemoteWriteResult.Unknown) result else {
-                            val after = versionOf(channel, target)
-                            if (after == null) RemoteWriteResult.Unknown("写入后无法确认文件状态")
-                            else RemoteWriteResult.Ok(after)
-                        }
+                        e
+                    }
+                    if (failure != null) {
+                        RemoteWriteResult.Unknown("写入可能没有完成：${failure.message ?: failure.javaClass.simpleName}")
+                    } else {
+                        val after = versionOf(channel, path0)
+                        if (after == null) RemoteWriteResult.Unknown("写入后无法确认文件状态")
+                        else RemoteWriteResult.Ok(after)
                     }
                 }
             }
