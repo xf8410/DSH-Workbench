@@ -1,0 +1,165 @@
+package io.github.jackwener.dsh.core.remote
+
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Android-free holder of the approved pins; the Hilt side only supplies the private file. */
+internal class SshPins(private val file: File) {
+    private val store = RemotePins(file)
+    fun get(alias: String): String? = store.get(alias)
+    fun approve(alias: String, pin: String): String = store.approve(alias, pin)
+    fun forget(alias: String) = store.forget(alias)
+}
+
+/**
+ * One manual remote workspace, driven only by user actions: nothing here opens a socket until
+ * [connect] is called, and nothing reconnects by itself. The password is never stored; it lives only
+ * for the duration of a connect call.
+ */
+internal class RemoteWorkspaceController(
+    private val connector: RemoteConnector,
+    private val pins: SshPins,
+    private val limits: RemoteLimits = RemoteLimits(),
+) {
+    sealed interface State {
+        /** Nothing connected; the page shows the connect form. */
+        data object Idle : State
+
+        data object Connecting : State
+
+        /** First contact: the user must approve this exact pin, then connect again. */
+        data class NeedsApproval(val alias: String, val pin: String) : State
+
+        data class Browser(val directory: String, val entries: List<RemoteEntry>) : State
+
+        data class File(val path: String, val text: String?, val truncated: Boolean, val bytes: Int) : State
+
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val lock = Mutex()
+    private var session: RemoteTransport.Session? = null
+    private var target: RemoteTarget? = null
+
+    suspend fun connect(workspace: WorkspaceTarget, password: String) = lock.withLock {
+        val parsed = try {
+            RemoteTargets.parse(workspace.host, workspace.directory)
+        } catch (e: IllegalArgumentException) {
+            _state.value = State.Failed(e.message ?: "主机格式无效")
+            return@withLock
+        }
+        closeLocked()
+        target = parsed
+        _state.value = State.Connecting
+        val secret = password.toCharArray()
+        val result = try {
+            connector.connect(parsed, pins.get(parsed.hostKeyAlias), secret, limits)
+        } finally {
+            secret.fill('\u0000')
+        }
+        when (result) {
+            is ConnectResult.NeedsApproval -> _state.value = State.NeedsApproval(parsed.hostKeyAlias, result.pin)
+            is ConnectResult.Refused -> _state.value = State.Failed(result.reason)
+            is ConnectResult.Failed -> _state.value = State.Failed(result.message)
+            is ConnectResult.Connected -> {
+                session = result.session
+                openLocked(parsed.directory)
+            }
+        }
+    }
+
+    /** Records the pin the user just saw, then connects again with the same password. */
+    suspend fun approveAndConnect(workspace: WorkspaceTarget, pin: String, password: String) {
+        val alias = runCatching { RemoteTargets.parse(workspace.host, workspace.directory).hostKeyAlias }.getOrNull()
+        if (alias == null) {
+            _state.value = State.Failed("主机格式无效")
+            return
+        }
+        try {
+            pins.approve(alias, pin)
+        } catch (e: IllegalArgumentException) {
+            _state.value = State.Failed(e.message ?: "指纹无效")
+            return
+        }
+        connect(workspace, password)
+    }
+
+    suspend fun open(entry: RemoteEntry) = lock.withLock {
+        val current = (state.value as? State.Browser) ?: return@withLock
+        val path = try {
+            RemotePaths.resolve(current.directory, entry.name)
+        } catch (e: IllegalArgumentException) {
+            _state.value = State.Failed(e.message ?: "路径无效")
+            return@withLock
+        }
+        if (entry.directory) openLocked(path) else readLocked(path)
+    }
+
+    suspend fun up() = lock.withLock {
+        val current = (state.value as? State.Browser) ?: (state.value as? State.File)?.let { null } ?: return@withLock
+        val root = target?.directory ?: return@withLock
+        val parent = RemoteListing.parent(root, current.directory) ?: return@withLock
+        openLocked(parent)
+    }
+
+    suspend fun closeFile() = lock.withLock {
+        val current = state.value as? State.File ?: return@withLock
+        val root = target?.directory ?: return@withLock
+        val parent = RemoteListing.parent(root, current.path) ?: root
+        openLocked(parent)
+    }
+
+    fun disconnect() = closeLocked()
+
+    private fun closeLocked() {
+        runCatching { session?.close() }
+        session = null
+        if (_state.value !is State.Failed) _state.value = State.Idle
+    }
+
+    private fun openLocked(directory: String) {
+        val active = session ?: run {
+            _state.value = State.Failed("连接已断开")
+            return
+        }
+        _state.value = try {
+            State.Browser(directory, active.list(directory))
+        } catch (e: Exception) {
+            State.Failed(readFailure(e))
+        }
+    }
+
+    private fun readLocked(path: String) {
+        val active = session ?: run {
+            _state.value = State.Failed("连接已断开")
+            return
+        }
+        _state.value = try {
+            val bytes = active.read(path, RemoteLimits.MAX_FILE_BYTES)
+            if (RemotePaths.looksBinary(bytes)) {
+                State.File(path, text = null, truncated = false, bytes = bytes.size)
+            } else {
+                val view = RemoteText.decode(bytes, RemoteLimits.MAX_FILE_BYTES)
+                State.File(path, view.text, view.truncated, view.bytes)
+            }
+        } catch (e: Exception) {
+            State.Failed(readFailure(e))
+        }
+    }
+
+    private fun readFailure(e: Exception): String = when (e) {
+        is java.net.SocketTimeoutException -> "远端没有及时响应"
+        is UnsupportedOperationException -> "这个连接不支持浏览文件"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+}
+
+/** The parts of a workspace a manual connection needs; kept separate so the controller has no UI types. */
+internal data class WorkspaceTarget(val host: String, val directory: String)
