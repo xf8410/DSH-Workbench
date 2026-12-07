@@ -15,14 +15,15 @@ internal data class RemoteEntry(
 internal object RemoteListing {
     fun prepare(raw: List<RemoteEntry>, limit: Int = RemoteLimits.MAX_ENTRIES): List<RemoteEntry> {
         require(limit >= 0)
+        if (limit == 0) return emptyList()
         val seen = HashSet<String>()
         val kept = ArrayList<RemoteEntry>(minOf(raw.size, limit))
         for (entry in raw) {
+            if (kept.size == limit) break
             val name = RemotePaths.displayName(entry.name) ?: continue
             if (name == "." || name == "..") continue
             if (!seen.add(name)) continue
             kept += RemoteEntry(name, entry.directory, entry.size.coerceAtLeast(0))
-            if (kept.size == limit) break
         }
         // Directories first, then by name: the same order every time, independent of the host's ls.
         return kept.sortedWith(compareBy<RemoteEntry> { !it.directory }.thenBy { it.name })
@@ -36,6 +37,9 @@ internal object RemoteListing {
         require(current.startsWith("$base/")) { "路径不在工作区内" }
         val cut = current.lastIndexOf('/')
         val parent = if (cut <= 0) "/" else current.substring(0, cut)
-        return if (parent == base || parent.startsWith("$base/")) parent else base
+        return when {
+            parent == base || parent.startsWith("$base/") -> parent
+            else -> base
+        }
     }
 }
