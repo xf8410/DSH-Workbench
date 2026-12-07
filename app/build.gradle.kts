@@ -167,6 +167,8 @@ dependencies {
     implementation(libs.shizuku.provider)
     implementation(libs.coil.compose)
     implementation(libs.markdown.m3)
+    // Manual SSH workspaces (user-created, one connection): verified host key before any password.
+    implementation(libs.jsch)
     testImplementation(libs.junit)
     // Back-stack tests: the real nav graph on a TestNavHostController (Robolectric for the Android framework bits).
     testImplementation(libs.robolectric)
