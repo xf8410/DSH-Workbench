@@ -25,6 +25,7 @@ class ProjectSessionBindings @Inject constructor(@ApplicationContext context: Co
     private data class Entry(val workspaceId: String, val path: String, val sessionId: String)
 
     private val file = AtomicFile(File(context.filesDir, "workspace-sessions.json"))
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Synchronized
     fun sessionFor(workspaceId: String, path: String): String? =
@@ -38,8 +39,9 @@ class ProjectSessionBindings @Inject constructor(@ApplicationContext context: Co
 
     @Synchronized
     fun forget(workspaceId: String) {
-        val kept = read().filterNot { it.workspaceId == workspaceId }
-        if (kept.size != read().size) write(kept)
+        val all = read()
+        val kept = all.filterNot { it.workspaceId == workspaceId }
+        if (kept.size != all.size) write(kept)
     }
 
     private fun read(): List<Entry> {
@@ -50,12 +52,12 @@ class ProjectSessionBindings @Inject constructor(@ApplicationContext context: Co
         } catch (_: Exception) {
             return emptyList()
         }
-        return runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(ListSerializer, text) }.getOrDefault(emptyList())
+        return runCatching { json.decodeFromString(ListSerializer, text) }.getOrDefault(emptyList())
             .filter { it.workspaceId.isNotBlank() && it.path.isNotBlank() && it.sessionId.isNotBlank() }
     }
 
     private fun write(entries: List<Entry>) {
-        val bytes = Json.encodeToString(ListSerializer, entries).toByteArray()
+        val bytes = json.encodeToString(ListSerializer, entries).toByteArray()
         val out = file.startWrite()
         try {
             out.write(bytes)
