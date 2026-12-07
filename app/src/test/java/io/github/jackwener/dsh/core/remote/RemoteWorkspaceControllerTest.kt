@@ -30,6 +30,8 @@ class RemoteWorkspaceControllerTest {
             return object : RemoteTransport.Session {
                 override val hostKeyPin = presentedPin
                 override fun authenticate(user: String, password: CharArray) { auths++ }
+                override fun exec(command: String, checkActive: () -> Unit) =
+                    RemoteCommandResult(0, "", "", truncated = false)
                 override fun list(directory: String, checkActive: () -> Unit) =
                     dirs[directory] ?: throw IllegalArgumentException("no such directory: $directory")
                 override fun read(path: String, limit: Int, checkActive: () -> Unit) =
