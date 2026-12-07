@@ -6,6 +6,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.UserInfo
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.SocketTimeoutException
@@ -16,9 +17,12 @@ import java.net.SocketTimeoutException
  * records what the host offered so the UI can ask the user.
  */
 internal class PinnedHostKeys(private val approvedPin: String?, private val alias: String) : HostKeyRepository {
-    @Volatile var presented: String? = null
+    @Volatile
+    var presented: String? = null
         private set
-    @Volatile var approved = false
+
+    @Volatile
+    var approved = false
         private set
 
     override fun check(host: String, key: ByteArray): Int {
@@ -42,7 +46,9 @@ internal class PinnedHostKeys(private val approvedPin: String?, private val alia
 
 /** Keeps at most [limit] bytes and remembers whether anything was dropped, so a chatty command cannot grow memory. */
 private class BoundedSink(private val limit: Int) : OutputStream() {
-    private val buffer = java.io.ByteArrayOutputStream()
+    private val buffer = ByteArrayOutputStream()
+
+    @Volatile
     var truncated = false
         private set
 
@@ -52,17 +58,23 @@ private class BoundedSink(private val limit: Int) : OutputStream() {
 
     override fun write(b: ByteArray, off: Int, len: Int) {
         val room = limit - buffer.size()
-        if (room <= 0) { truncated = true; return }
-        if (len <= room) buffer.write(b, off, len) else { buffer.write(b, off, room); truncated = true }
+        if (room <= 0) {
+            truncated = true
+            return
+        }
+        if (len <= room) buffer.write(b, off, len) else {
+            buffer.write(b, off, room)
+            truncated = true
+        }
     }
 
     override fun toString(): String = buffer.toString(Charsets.UTF_8.name())
 }
 
 /**
- * JSch-backed transport for one manual connection. Phase 1 opens TCP and reads the host key without a
- * password; [Session.authenticate] opens a second connection whose key must match that same pin, and
- * only then sends the password. No known-hosts file, no agent, no keyboard-interactive, no retry.
+ * JSch-backed transport for one manual connection. [open] exchanges keys only, without a password;
+ * [RemoteTransport.Session.authenticate] opens a second connection whose key must match the same pin
+ * and only then sends the password. No known-hosts file, no agent, no keyboard-interactive, no retry.
  */
 internal class SshJschTransport : RemoteTransport {
 
@@ -71,8 +83,8 @@ internal class SshJschTransport : RemoteTransport {
         val probe = session(target, limits, repo)
         try {
             probe.connect(limits.connectTimeoutMs)
-        } catch (e: JSchException) {
-            // Expected: no credentials were supplied, and the unknown host is refused after key exchange.
+        } catch (_: JSchException) {
+            // Expected: with no approved pin the host is refused right after key exchange, before auth.
         } finally {
             runCatching { probe.disconnect() }
         }
@@ -91,8 +103,8 @@ internal class SshJschTransport : RemoteTransport {
             val repo = PinnedHostKeys(approvedPin = hostKeyPin, alias = target.hostKeyAlias)
             val session = session(target, limits, repo)
             val secret = String(password).toByteArray(Charsets.UTF_8)
-            session.setPassword(secret)
             try {
+                session.setPassword(secret)
                 session.connect(limits.connectTimeoutMs)
             } catch (e: JSchException) {
                 val cause = e.cause
@@ -109,44 +121,40 @@ internal class SshJschTransport : RemoteTransport {
 
         override fun exec(command: String, checkActive: () -> Unit): RemoteCommandResult {
             val session = active ?: throw IllegalStateException("未认证")
-            for (attempt in 0..0) {
-                checkActive()
-                val channel = session.openChannel("exec") as ChannelExec
-                val err = BoundedSink(RemoteLimits.MAX_STREAM_BYTES)
-                channel.setCommand(command)
-                channel.setInputStream(null)
-                channel.setErrStream(err, true)
-                try {
-                    channel.connect(limits.connectTimeoutMs)
-                    val out = BoundedSink(RemoteLimits.MAX_STREAM_BYTES)
-                    session.hostKeyAlias // keep the alias applied on this session
-                    channel.inputStream.use { input ->
-                        val buffer = ByteArray(8 * 1024)
-                        while (true) {
-                            checkActive()
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            if (n > 0) out.write(buffer, 0, n)
-                        }
-                    }
-                    // The channel may still be flushing stderr; wait briefly for the exit status.
-                    val deadline = System.currentTimeMillis() + 2_000
-                    while (!channel.isClosed && System.currentTimeMillis() < deadline) {
+            checkActive()
+            val channel = session.openChannel("exec") as ChannelExec
+            val out = BoundedSink(RemoteLimits.MAX_STREAM_BYTES)
+            val err = BoundedSink(RemoteLimits.MAX_STREAM_BYTES)
+            channel.setCommand(command)
+            channel.setInputStream(null) // EOF: the command gets no stdin.
+            channel.setErrStream(err, true)
+            try {
+                channel.connect(limits.connectTimeoutMs)
+                channel.inputStream.use { input ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (true) {
                         checkActive()
-                        Thread.sleep(10)
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (n > 0) out.write(buffer, 0, n)
                     }
-                    val status = channel.exitStatus
-                    return RemoteCommandResult(
-                        exitStatus = if (status >= 0) status else null,
-                        stdout = out.toString(),
-                        stderr = err.toString(),
-                        truncated = out.truncated || err.truncated,
-                    )
-                } finally {
-                    runCatching { channel.disconnect() }
                 }
+                // stderr is written on JSch's reader thread; give it a moment, then report the status.
+                val deadline = System.currentTimeMillis() + 2_000
+                while (!channel.isClosed && System.currentTimeMillis() < deadline) {
+                    checkActive()
+                    Thread.sleep(10)
+                }
+                val status = channel.exitStatus
+                return RemoteCommandResult(
+                    exitStatus = if (status >= 0) status else null,
+                    stdout = out.toString(),
+                    stderr = err.toString(),
+                    truncated = out.truncated || err.truncated,
+                )
+            } finally {
+                runCatching { channel.disconnect() }
             }
-            throw IllegalStateException("unreachable")
         }
 
         override fun close() {
@@ -162,7 +170,6 @@ internal class SshJschTransport : RemoteTransport {
             setConfig("StrictHostKeyChecking", "yes")
             setTimeout(limits.connectTimeoutMs)
             setServerAliveInterval(0)
-            setServerAliveCountMax(1)
         }
     } catch (e: JSchException) {
         throw IOException(e.message ?: "无法创建 SSH 会话", e)
