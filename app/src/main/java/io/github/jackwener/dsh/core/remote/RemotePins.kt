@@ -38,7 +38,7 @@ internal class RemotePins(private val file: File) {
     private fun read(): List<Entry> {
         if (!file.isFile) return emptyList()
         val text = runCatching { file.readText() }.getOrNull() ?: return emptyList()
-        return runCatching { json.decodeFromString(ListSerializer, text) }.getOrDefault(emptyList())
+        return runCatching { json.decodeFromString(codec, text) }.getOrDefault(emptyList())
             .filter { it.alias.isNotBlank() && runCatching { HostKeyPins.parse(it.pin) }.isSuccess }
     }
 
@@ -46,7 +46,7 @@ internal class RemotePins(private val file: File) {
         val parent = file.parentFile ?: throw IllegalStateException("目录不存在")
         if (!parent.isDirectory && !parent.mkdirs()) throw IllegalStateException("目录不可写")
         val tmp = File(parent, "${file.name}.new")
-        tmp.writeText(json.encodeToString(ListSerializer, entries))
+        tmp.writeText(json.encodeToString(codec, entries))
         if (!tmp.renameTo(file)) {
             file.delete()
             if (!tmp.renameTo(file)) throw IllegalStateException("无法保存主机指纹")
@@ -54,6 +54,6 @@ internal class RemotePins(private val file: File) {
     }
 
     private companion object {
-        val ListSerializer = ListSerializer(Entry.serializer())
+        val codec = ListSerializer(Entry.serializer())
     }
 }
