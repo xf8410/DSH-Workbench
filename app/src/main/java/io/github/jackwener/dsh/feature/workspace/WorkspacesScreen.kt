@@ -78,6 +78,7 @@ fun WorkspacesScreen(
     onBack: () -> Unit,
     onOpenFiles: (path: String) -> Unit,
     onOpenSession: (sessionId: String) -> Unit,
+    onOpenRemote: (Workspace) -> Unit,
     vm: WorkspacesViewModel = hiltViewModel(),
 ) {
     val c = Dsh.colors
@@ -92,9 +93,9 @@ fun WorkspacesScreen(
     var manualIds by rememberSaveable { mutableStateOf<List<String>>(arrayListOf()) }
     var dialog by rememberSaveable { mutableStateOf<WorkspaceDialog?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val openSession by rememberUpdatedState(onOpenSession)
+    val openRemote by rememberUpdatedState(onOpenRemote)
 
     val active = workspaces.firstOrNull { it.id == activeId && it.enabled }
     val selected = workspaces.firstOrNull { it.id == selectedId }
@@ -134,7 +135,6 @@ fun WorkspacesScreen(
     }
 
     fun showDialog(next: WorkspaceDialog, id: String? = null) {
-        pendingChatId = null
         selectedId = id
         dialog = next
     }
@@ -147,13 +147,6 @@ fun WorkspacesScreen(
     val close: () -> Unit = {
         dialog = null
         selectedId = null
-    }
-
-    LaunchedEffect(vm, pendingChatId) {
-        val id = pendingChatId ?: return@LaunchedEffect
-        pendingChatId = null
-        // 只决定打开哪个会话；有任务运行时 ViewModel 会拒绝切换而不是停掉引擎。
-        vm.chatWith(id)
     }
 
     LaunchedEffect(readySession) {
@@ -177,10 +170,7 @@ fun WorkspacesScreen(
             FilterPill("排序：${sort.label}", sort != WorkspaceSort.Recent, { showDialog(WorkspaceDialog.Sort) })
             IconBtn(
                 if (search == null) R.drawable.dsw_search_outline else R.drawable.dsw_close_outline,
-                {
-                    pendingChatId = null
-                    search = if (search == null) "" else null
-                },
+                { search = if (search == null) "" else null },
                 contentDescription = if (search == null) "搜索工作区" else "关闭搜索",
             )
             IconBtn(
@@ -202,7 +192,7 @@ fun WorkspacesScreen(
 
         if (active?.isRemote == true) {
             Text(
-                "远程工作区：还没有接通 SSH，浏览、聊天与执行都不可用，也不会悄悄改到本地目录运行",
+                "远程工作区：需要在该条目里点「连接」并确认主机指纹后才会连上，不会自动连接",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                 style = DshType.xs13, color = c.labelSecondary,
             )
@@ -265,10 +255,7 @@ fun WorkspacesScreen(
                         description = w.location,
                         divider = false,
                         titleColor = if (w.enabled) c.labelPrimary else c.labelTertiary,
-                        onClick = if (w.enabled) ({
-                            pendingChatId = null
-                            vm.activate(w.id)
-                        }) else null,
+                        onClick = if (w.enabled) ({ vm.activate(w.id) }) else null,
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Tag(if (w.isRemote) "远程" else "本地", if (w.isRemote) Tone.Info else Tone.Neutral)
@@ -287,20 +274,15 @@ fun WorkspacesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             DButton(
-                                "浏览文件", {
-                                    pendingChatId = null
-                                    onOpenFiles(w.path)
-                                },
-                                variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !w.isRemote,
+                                if (w.isRemote) "连接" else "浏览文件",
+                                { if (w.isRemote) openRemote(w) else onOpenFiles(w.path) },
+                                variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = w.enabled,
                             )
                             DButton(
                                 "聊天",
-                                {
-                                    pendingChatId = null
-                                    vm.chatWith(w.id)
-                                },
+                                { vm.chatWith(w.id) },
                                 variant = BtnVariant.Ghost, size = BtnSize.Sm,
-                                enabled = w.enabled && !w.isRemote && pendingChatId == null,
+                                enabled = w.enabled && !w.isRemote,
                             )
                             if (sort == WorkspaceSort.Manual) {
                                 IconBtn(
@@ -418,9 +400,9 @@ private fun WorkspaceEditor(
             )
             if (remote) {
                 Text("主机", style = DshType.xs13m, color = c.labelSecondary)
-                DInput(host, { host = it }, Modifier.fillMaxWidth(), placeholder = "user@host 或 SSH 别名")
+                DInput(host, { host = it }, Modifier.fillMaxWidth(), placeholder = "user@host[:端口]")
                 Text(
-                    "远程条目只保存主机与目录；还没有接通 SSH，不能浏览或运行。",
+                    "只填 user@host 或 user@host:端口；口令在连接时输入，不会保存。",
                     style = DshType.xs13, color = c.labelTertiary,
                 )
                 Row(
