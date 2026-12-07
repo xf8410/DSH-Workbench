@@ -6,7 +6,9 @@ import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
+import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.UserInfo
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -90,8 +92,8 @@ private fun readCapped(input: InputStream, cap: Int, checkActive: () -> Unit): B
  * [RemoteTransport.Session.authenticate] opens a second connection whose key must match the same pin
  * and only then sends the password. No known-hosts file, no agent, no keyboard-interactive, no retry.
  *
- * Listing and reading go through SFTP (never a shell command), so a hostile file name is data rather
- * than something a shell could interpret.
+ * Listing, reading and writing go through SFTP (never a shell command), so a hostile file name is data
+ * rather than something a shell could interpret.
  */
 internal class SshJschTransport : RemoteTransport {
 
@@ -193,6 +195,51 @@ internal class SshJschTransport : RemoteTransport {
             return withSftp(checkActive) { channel ->
                 channel.get(target).use { input -> readCapped(input, cap, checkActive) }
             }
+        }
+
+        override fun stat(path: String): RemoteFileVersion? {
+            val target = RemotePaths.normalize(path)
+            return withSftp({}) { channel -> versionOf(channel, target) }
+        }
+
+        override fun write(path: String, bytes: ByteArray, expected: RemoteFileVersion?): RemoteWriteResult {
+            val target = RemotePaths.normalize(path)
+            if (bytes.size > RemoteLimits.MAX_FILE_BYTES) {
+                return RemoteWriteResult.Unknown("文件超过 ${RemoteLimits.MAX_FILE_BYTES} 字节上限，没有写入")
+            }
+            return withSftp({}) { channel ->
+                val current = versionOf(channel, target)
+                val conflict = RemoteWritePolicy.conflict(expected, current)
+                if (conflict != null) {
+                    conflict
+                } else {
+                    // Upload next to the target, then rename: a half-uploaded file never becomes the file.
+                    val temp = "$target.dsh-tmp-${System.nanoTime()}"
+                    var uploaded = false
+                    try {
+                        channel.put(ByteArrayInputStream(bytes), temp)
+                        uploaded = true
+                        channel.rename(temp, target)
+                    } catch (e: Exception) {
+                        if (uploaded) runCatching { channel.rm(temp) }
+                        // The upload may already have reached the host: nothing is retried automatically.
+                        RemoteWriteResult.Unknown("写入可能没有完成：${e.message ?: e.javaClass.simpleName}")
+                    }.let { result ->
+                        if (result is RemoteWriteResult.Unknown) result else {
+                            val after = versionOf(channel, target)
+                            if (after == null) RemoteWriteResult.Unknown("写入后无法确认文件状态")
+                            else RemoteWriteResult.Ok(after)
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun versionOf(channel: ChannelSftp, path: String): RemoteFileVersion? = try {
+            val attrs = channel.stat(path)
+            RemoteFileVersion(attrs.mTime, attrs.size)
+        } catch (e: SftpException) {
+            if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) null else throw e
         }
 
         private fun <T> withSftp(checkActive: () -> Unit, block: (ChannelSftp) -> T): T {
