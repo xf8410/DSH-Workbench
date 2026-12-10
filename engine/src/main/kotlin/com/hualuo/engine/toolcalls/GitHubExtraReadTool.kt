@@ -356,8 +356,8 @@ object GitHubExtraReadTool {
         else -> "${bytes}B"
     }
 
-    /** 结果文本总量上限（再往上由 ToolResultTrimmer 兜底，这里先自己收口）。 */
-    private const val MAX_TEXT_CHARS = 12_000
+    /** 结果文本总量上限（与 ToolResultTrimmer 默认上限对齐；再往上由它兜底到硬顶）。 */
+    private const val MAX_TEXT_CHARS = 64_000
 
     /** PR / issue 正文的展示上限。 */
     private const val BODY_CHARS = 3_000
