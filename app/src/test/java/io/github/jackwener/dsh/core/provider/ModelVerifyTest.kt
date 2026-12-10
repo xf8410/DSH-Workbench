@@ -335,6 +335,8 @@ class ModelVerifyTest {
         // prompt/completion 0 but a per-request charge: not free.
         assertEquals(false, freeOf("""{"id":"x/y","pricing":{"prompt":"0","completion":"0","request":"0.04"}}"""))
         assertTrue(looksNonChat("google/lyria-3-pro-preview"))
+        // OpenRouter 404 for a model with no tool-capable endpoint: skip it, try the next.
+        assertIs<VerifyFailure.ToolsUnsupported>(c(404, """{"error":{"message":"No endpoints found that support tool use. Try disabling \"dsh_connection_check\".","code":404}}"""))
         assertNull(freeOf("""{"id":"x/y"}"""))
     }
 
