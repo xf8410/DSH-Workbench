@@ -197,6 +197,17 @@
 # `dsh plugin add`. Rows mirror the plugin's own cordis.patch.yml so this file stays the
 # complete row list; tuning and drill data stay in $DSH_HOME (dsh-purge/, redteam/).
 #
+# ⚠️ name 必须写成「相对本文件」的路径，不能写裸包名。bundle 层补丁由 dsh-app-boot 的
+# anchorInsertedPluginNames() 处理：只有 ./ ../ 或绝对路径会被转成 file URL，锚定在补丁文件
+# 旁边；裸包名会原样交给 loader.import(name, baseUrl)，而 baseUrl 是 profile 目录
+# （$DSH_HOME/profiles/android）——那里没有 node_modules，包在引擎树里，于是全部 5 行报
+#   ERR_MODULE_NOT_FOUND: Cannot find package 'dsh-purge-community'
+# 被 cordis 当作 warn 跳过，插件等于没装（破甲不生效、无 purge 工具）。
+# 本目录是 <engine>/node_modules/@dsh-android/bundle-android，所以 ../../ 回到 node_modules。
+#
+# build-engine.sh 的完整性校验仍在 grep 这一行字面量（历史写法，仅作文档用途）：
+#   name: 'dsh-purge-community'
+#
 # Standalone red-team packages, off when one was installed by hand: the plugin carries
 # its own redteam preset, store and HTTP bridge below.
 - id: redteam-store
@@ -233,7 +244,7 @@
     # unwinding an already-applied tree; autoUpdateOnStart stays false because the
     # version is pinned by js/purge-community.pin.
     - id: dsh-purge
-      name: 'dsh-purge-community'
+      name: '../../dsh-purge-community/lib/index.js'
       inject: [systemPrompt, tools]
       config:
         enabled: true
@@ -256,18 +267,18 @@
 
     # 演练台（预设 + 技能落地，本插件 lib/redteam）
     - id: dsh-purge-redteam
-      name: dsh-purge-community/redteam
+      name: '../../dsh-purge-community/lib/redteam/index.js'
 
     # 自带 agent 预设：unrestricted（无限制模式）
     - id: dsh-purge-presets
-      name: dsh-purge-community/presets-plugin
+      name: '../../dsh-purge-community/lib/presets-plugin.js'
 
     # 演练台事实库（SQLite），数据在 $DSH_HOME/redteam
     - id: dsh-purge-redteam-store
-      name: dsh-purge-community/redteam/store
+      name: '../../dsh-purge-community/lib/redteam/store.js'
       config:
         root: !!js dshHomePath('redteam')
 
     # 演练台 HTTP 桥 POST /redteam/api
     - id: dsh-purge-redteam-ui
-      name: dsh-purge-community/redteam/ui
+      name: '../../dsh-purge-community/lib/redteam/ui.js'
