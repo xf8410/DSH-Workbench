@@ -140,6 +140,7 @@ object VerifyErrors {
 
 private val NON_CHAT_TOKENS = listOf("embed", "rerank", "tts", "whisper", "asr", "image", "imagen", "dall", "moderation", "ocr", "bge",
     "speech", "transcribe", "realtime", "audio", "sora", "veo", "video", "flux", "kolors", "seedream", "seedance", "cosyvoice",
+    "lyria", "music", "suno", "udio",
     "sensevoice", "stable-diffusion", "sdxl", "guard")
 private val NON_CHAT_TYPES = setOf("embedding", "embeddings", "rerank", "reranker", "image", "images", "audio", "tts", "stt", "asr",
     "moderation", "video", "speech", "transcription", "image-generation", "text-to-image")
@@ -179,22 +180,18 @@ internal fun listedWithTools(o: JsonObject): Boolean? {
 }
 
 /**
- * Free as the listing marks it: OpenRouter-style zero pricing (`pricing.prompt` and
- * `pricing.completion` both 0, as strings or numbers), an explicit `free`/`is_free` flag,
- * or a `:free` / `-free` model id. Pricing present and non-zero is a definite `false`;
- * no pricing and no id marker stays `null` (unknown — never penalised in ranking).
+ * Free as the listing marks it: OpenRouter-style zero pricing, an explicit `free`/`is_free`
+ * flag, or a `:free` / `-free` model id. Pricing counts as free only when *every* numeric
+ * pricing field present (`prompt`, `completion`, `request`, `web_search`, …) is 0 — a
+ * model can carry prompt/completion 0 yet still bill per request (or per second), and
+ * those must not read as free. Any positive pricing field is a definite `false`;
+ * no pricing and no id marker stays `null` (unknown — never auto-selected).
  */
 internal fun listedFree(o: JsonObject): Boolean? {
     listOf("free", "is_free", "isFree").firstNotNullOfOrNull { (o[it] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() }?.let { return it }
-    fun zero(key: String): Boolean? {
-        val p = o["pricing"] as? JsonObject ?: return null
-        val v = (p[key] as? JsonPrimitive)?.content?.trim()?.toDoubleOrNull() ?: return null
-        return v == 0.0
-    }
-    val promptFree = zero("prompt") ?: zero("input")
-    val completionFree = zero("completion") ?: zero("output")
-    if (promptFree != null || completionFree != null) {
-        return (promptFree ?: true) && (completionFree ?: true)
+    (o["pricing"] as? JsonObject)?.let { p ->
+        val amounts = p.values.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.toDoubleOrNull() }
+        if (amounts.isNotEmpty()) return amounts.all { it == 0.0 }
     }
     val id = ((o["id"] ?: o["name"] ?: o["model"]) as? JsonPrimitive)?.content?.lowercase() ?: return null
     val base = id.substringAfterLast('/').removePrefix("models/")
@@ -204,10 +201,13 @@ internal fun listedFree(o: JsonObject): Boolean? {
 /**
  * Every free chat model in a listing, in listing order — the set the provider editor
  * auto-selects once a key + base URL produced a listing, and that 测试并保存 then saves.
- * Non-chat entries are skipped the same way [rankCandidates] skips them.
+ * Non-chat entries are skipped the same way [rankCandidates] skips them. A listing that
+ * explicitly marks a model as having no tool support (`tools == false`, e.g. music models
+ * whose output includes text) is also skipped: DSH needs tool calls, and auto-selecting
+ * such a model would only waste a test slot.
  */
 fun freeChatModels(listed: List<RemoteModel>): List<RemoteModel> =
-    listed.filter { it.free == true && it.chat != false && !looksNonChat(it.id) }
+    listed.filter { it.free == true && it.chat != false && it.tools != false && !looksNonChat(it.id) }
 
 /**
  * The models to test, best first, at most [limit]. [main] (the user's chosen main model) always
