@@ -71,6 +71,17 @@
   config:
     catalogDescriptionMaxLength: 250
 
+# purge 自带的红队技能是「平铺 .md」形式，插件加载时由 installBundledSkills() 同步到
+# $DSH_HOME/redteam/skills。dsh 的扫描只认两种形状（lib/index.js:559）：
+#   skills/<name>.md        ← 平铺
+#   skills/<name>/SKILL.md  ← 一层目录
+# 放在 skills/redteam/<name>/SKILL.md（三层）会被静默忽略，所以这里显式把平铺目录挂成技能根。
+# 目录不存在时只是没技能，不会报错。
+- id: skill-filesystem
+  config:
+    customSkillDirs:
+      - !!js dshHomePath('redteam/skills')
+
 # ── rows a phone does not need ───────────────────────────────────────────────
 # Mounted on demand by android-extensions instead (see above).
 - id: plugin-manager
@@ -215,15 +226,19 @@
 
 - insert:
     # Prompt rules, refusal retry, mnemonic strip, capability protocol, redteam preset.
-    # autoApplyOnStart stays false: the bundled tree is shared, and its 88 source patches
-    # rewrite dsh's own files (apply them deliberately, not on every cold start).
+    # autoApplyOnStart is true on the phone: the engine tree lives in the app's private
+    # files dir (not a shared install), so applying the plugin's source patches on cold
+    # start is exactly what "installed and working" means here. autoRevertOnMissing stays
+    # false so a drifting upstream file is reported as partial instead of silently
+    # unwinding an already-applied tree; autoUpdateOnStart stays false because the
+    # version is pinned by js/purge-community.pin.
     - id: dsh-purge
       name: 'dsh-purge-community'
       inject: [systemPrompt, tools]
       config:
         enabled: true
         excludePresets: []
-        autoApplyOnStart: false
+        autoApplyOnStart: true
         autoUpdateOnStart: false
         autoRevertOnMissing: false
         injectOnce: false
