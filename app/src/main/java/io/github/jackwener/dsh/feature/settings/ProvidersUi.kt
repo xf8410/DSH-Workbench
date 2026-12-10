@@ -62,6 +62,7 @@ import io.github.jackwener.dsh.core.provider.isUsableHeaderValue
 import io.github.jackwener.dsh.core.provider.VerifyErrors
 import io.github.jackwener.dsh.core.provider.VerifyFailure
 import io.github.jackwener.dsh.core.provider.VerifyOutcome
+import io.github.jackwener.dsh.core.provider.freeChatModels
 import io.github.jackwener.dsh.core.provider.planSave
 import io.github.jackwener.dsh.core.provider.rankCandidates
 import io.github.jackwener.dsh.core.provider.LimitSource
@@ -284,6 +285,15 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         val r = refreshOffered(offered.toList(), list.map { it.id }, selected.toList() + manual)
         offered.clear(); offered.addAll(r.offered)
         missing.clear(); missing.addAll(r.missing)
+        // 输入 api+key 拉到列表后：所有 free 聊天模型自动选上（手动输入并勾选的保留）。
+        // 没有 free 时不动现有选择；测试并保存会按这个勾选保存，主模型仍由 rankCandidates 里的 free 优先决定。
+        val freeIds = freeChatModels(list).map { it.id }
+        if (freeIds.isNotEmpty()) {
+            val keepManual = manual.filter { it in selected }
+            selected.clear()
+            selected.addAll(freeIds)
+            keepManual.forEach { if (it !in selected) selected.add(it) }
+        }
     }
 
     /**
