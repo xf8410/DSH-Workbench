@@ -485,7 +485,9 @@ fun renderProfilePatch(providers: List<ProviderConfig>, webSearch: Boolean, user
  */
 data class RemoteModel(val id: String, val contextWindow: Long? = null, val maxTokens: Int? = null, val chat: Boolean? = null, val tools: Boolean? = null,
     /** Image input as the listing marks it (ModelVision.listed). */
-    val images: Boolean? = null)
+    val images: Boolean? = null,
+    /** Free as the listing marks it: OpenRouter-style zero pricing, an explicit free flag, or a `:free` id. */
+    val free: Boolean? = null)
 
 /** A non-2xx answer: [status] and the (truncated) body. The message keeps the `HTTP <code> …` form. */
 class HttpStatusException(val status: Int, val body: String) : Exception("HTTP $status ${body.take(160).replace('\n', ' ')}".trim())
@@ -592,7 +594,7 @@ fun parseModels(body: String): List<RemoteModel> {
             val id = o?.let { (it["id"] ?: it["name"] ?: it["model"])?.jsonPrimitive?.content } ?: key ?: e.jsonPrimitive.content
             val ctx = o?.let { firstCount(it, CONTEXT_KEYS) }
             val out = o?.let { firstCount(it, OUTPUT_KEYS) }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
-            RemoteModel(id.removePrefix("models/"), ctx, out, o?.let(::listedAsChat), o?.let(::listedWithTools), o?.let(ModelVision::listed))
+            RemoteModel(id.removePrefix("models/"), ctx, out, o?.let(::listedAsChat), o?.let(::listedWithTools), o?.let(ModelVision::listed), o?.let(::listedFree))
         }.getOrNull()
     }.filter { it.id.isNotBlank() }.distinctBy { it.id }.sortedBy { it.id }
 }
