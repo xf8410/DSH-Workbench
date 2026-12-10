@@ -59,6 +59,7 @@ object VerifyErrors {
     private val TOOLS = listOf("does not support tools", "not support tools", "tools are not supported", "tools is not supported",
         "tool use is not supported", "tool calling is not supported", "tool calls are not supported", "does not support tool",
         "function calling is not", "function call is not supported", "does not support function", "not support function",
+        "no endpoints found that support tool use", "endpoints found that support tool",
         "enable-auto-tool-choice", "tool-call-parser", "不支持工具", "不支持函数", "不支持 function", "不支持function")
     private val NOT_FOUND = listOf("model_not_found", "model not found", "model does not exist", "model not exist", "model_not_exist",
         "no such model", "unknown model", "invalid model", "not found the model", "invalidendpointormodel", "invalidendpoint",
