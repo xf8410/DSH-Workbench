@@ -179,10 +179,35 @@ internal fun listedWithTools(o: JsonObject): Boolean? {
 }
 
 /**
+ * Free as the listing marks it: OpenRouter-style zero pricing (`pricing.prompt` and
+ * `pricing.completion` both 0, as strings or numbers), an explicit `free`/`is_free` flag,
+ * or a `:free` / `-free` model id. Pricing present and non-zero is a definite `false`;
+ * no pricing and no id marker stays `null` (unknown — never penalised in ranking).
+ */
+internal fun listedFree(o: JsonObject): Boolean? {
+    listOf("free", "is_free", "isFree").firstNotNullOfOrNull { (o[it] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() }?.let { return it }
+    fun zero(key: String): Boolean? {
+        val p = o["pricing"] as? JsonObject ?: return null
+        val v = (p[key] as? JsonPrimitive)?.content?.trim()?.toDoubleOrNull() ?: return null
+        return v == 0.0
+    }
+    val promptFree = zero("prompt") ?: zero("input")
+    val completionFree = zero("completion") ?: zero("output")
+    if (promptFree != null || completionFree != null) {
+        return (promptFree ?: true) && (completionFree ?: true)
+    }
+    val id = ((o["id"] ?: o["name"] ?: o["model"]) as? JsonPrimitive)?.content?.lowercase() ?: return null
+    val base = id.substringAfterLast('/').removePrefix("models/")
+    return if (base.endsWith(":free") || base.endsWith("-free") || base.endsWith("_free") || base.contains(":free")) true else null
+}
+
+/**
  * The models to test, best first, at most [limit]. [main] (the user's chosen main model) always
  * leads. The pool is [checked] (what the user ticked) when non-empty, else everything [listed];
- * non-chat models are skipped. Order: the preset's suggested models, the vendor's own family, models
- * the listing marks as tool-capable, then listing order.
+ * non-chat models are skipped. Order: free models (largest context window first, so a key the
+ * user just entered lands on a free main model instead of a paid one), then the preset's
+ * suggested models, the vendor's own family, models the listing marks as tool-capable, then
+ * listing order.
  */
 fun rankCandidates(listed: List<RemoteModel>, preset: ProviderPreset?, main: String? = null, checked: List<String> = emptyList(), limit: Int = 3): List<String> {
     val byId = listed.associateBy { it.id }
@@ -192,13 +217,16 @@ fun rankCandidates(listed: List<RemoteModel>, preset: ProviderPreset?, main: Str
     fun tier(m: RemoteModel): Int {
         val name = m.id.lowercase().substringAfterLast('/')
         return when {
-            preset != null && m.id in preset.models -> 0
-            family.any { name.startsWith(it) } -> 1
-            m.tools == true -> 2
-            else -> 3
+            m.free == true -> 0
+            preset != null && m.id in preset.models -> 1
+            family.any { name.startsWith(it) } -> 2
+            m.tools == true -> 3
+            else -> 4
         }
     }
-    val ranked = pool.withIndex().sortedWith(compareBy({ tier(it.value) }, { it.index })).map { it.value.id }
+    val ranked = pool.withIndex().sortedWith(
+        compareBy({ tier(it.value) }, { if (it.value.free == true) -(it.value.contextWindow ?: 0L) else 0L }, { it.index })
+    ).map { it.value.id }
     return (listOfNotNull(main?.takeIf { it.isNotBlank() }) + ranked).distinct().take(limit)
 }
 
