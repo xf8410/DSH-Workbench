@@ -35,7 +35,7 @@ jobs:
           git clone --depth 1 https://github.com/ALEX5402/NewBlackbox.git bb/src > /tmp/c.log 2>&1
           echo "clone rc=$?" >> "$S"
 
-          cd bb/src || { echo "no src" >> "$S"; exit 0; }
+          cd bb/src || { echo "no src" >> "$S"; exit 1; }
 
           for f in $(grep -rl "ndkVersion" --include="*.gradle" . 2>/dev/null); do
             sed -i -E "s/ndkVersion[[:space:]]*=[[:space:]]*\"[0-9.]+\"/ndkVersion = \"$NDK\"/g" "$f"
@@ -43,7 +43,8 @@ jobs:
 
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon > /tmp/b.log 2>&1
-          echo "gradle rc=$?" >> "$S"
+          RC=$?
+          echo "gradle rc=$RC" >> "$S"
 
           echo "=== KEY LINES ===" >> "$S"
           grep -E "FAILURE|Execution failed|Caused by|^e: |error:|What went wrong" /tmp/b.log 2>/dev/null | head -30 >> "$S"
@@ -60,7 +61,9 @@ jobs:
           fi
 
           find . -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/out/" \; 2>/dev/null
-          exit 0
+          # The log is the artefact; the exit code is the verdict. Swallowing gradle rc made a broken
+          # third-party build report green (five such runs exist in this repo's history).
+          exit "${RC:-1}"
 
       - name: 写回
         if: always()
