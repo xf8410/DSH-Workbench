@@ -324,6 +324,7 @@ class ModelVerifyTest {
             RemoteModel("vendor/delta-embed-free", contextWindow = 8_000, free = true),
             RemoteModel("vendor/epsilon", contextWindow = 32_000, free = null),
             RemoteModel("vendor/zeta:free", contextWindow = 16_000, free = true, chat = false),
+            RemoteModel("google/lyria-3-pro-preview", contextWindow = 1_048_576, free = true, tools = false),
         )
         assertEquals(listOf("vendor/alpha:free", "vendor/gamma-free"), freeChatModels(listed).map { it.id })
         // listedFree parses the three shapes the listing actually sends.
@@ -331,6 +332,9 @@ class ModelVerifyTest {
         assertEquals(true, freeOf("""{"id":"x/y:free"}"""))
         assertEquals(true, freeOf("""{"id":"x/y","pricing":{"prompt":"0","completion":"0"}}"""))
         assertEquals(false, freeOf("""{"id":"x/y","pricing":{"prompt":"0.0000001","completion":"0"}}"""))
+        // prompt/completion 0 but a per-request charge: not free.
+        assertEquals(false, freeOf("""{"id":"x/y","pricing":{"prompt":"0","completion":"0","request":"0.04"}}"""))
+        assertTrue(looksNonChat("google/lyria-3-pro-preview"))
         assertNull(freeOf("""{"id":"x/y"}"""))
     }
 
