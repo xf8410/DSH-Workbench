@@ -345,6 +345,35 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         result = (outcome is VerifyOutcome.Passed) to describeOutcome(context, outcome, becameMain = plan.main != null)
     }
 
+    // 测试并保存的校验 + 发起：顶部动作条和底部动作条共用同一份，免得两处逻辑漂移。
+    fun submitTest() {
+        error = when {
+            !isHttpUrl(baseUrl) -> R.string.prov_err_url
+            !headersValid() -> R.string.prov_err_header
+            needsKey && key.isBlank() -> R.string.prov_err_key
+            (listOf(ctxText, maxText) + overrides.values.flatMap { listOf(it.first, it.second) }).any { parseTokenInput(it).isFailure } -> R.string.prov_err_limits
+            else -> null
+        }
+        if (error == null) scope.launch { testAndSave() }
+    }
+
+    // 置顶动作条：模型有几百个时不用拉到列表最下面。删除按钮只留底部，防手误。
+    val passedTop = result?.first == true
+    error?.let { Text(stringResource(it), Modifier.padding(start = 4.dp, top = 12.dp), style = DshType.xs13, color = c.error) }
+    testing?.let { t ->
+        Row(Modifier.padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spinner(12.dp); Text(t, style = DshType.xs13, color = c.labelTertiary)
+        }
+    }
+    result?.let { (ok, text) -> Text(text, Modifier.padding(start = 4.dp, top = 12.dp), style = DshType.xs13, color = if (ok) c.labelSecondary else c.error) }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+        if (passedTop) DButton(stringResource(R.string.prov_done), onDone, size = BtnSize.Sm)
+        else {
+            DButton(stringResource(R.string.cancel), onDone, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            DButton(stringResource(R.string.prov_test_save), { submitTest() }, size = BtnSize.Sm, enabled = testing == null)
+        }
+    }
+
     Spacer(Modifier.height(8.dp))
     SettingsCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -514,16 +543,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         if (passed) DButton(stringResource(R.string.prov_done), onDone, size = BtnSize.Sm)
         else {
             DButton(stringResource(R.string.cancel), onDone, variant = BtnVariant.Outline, size = BtnSize.Sm)
-            DButton(stringResource(R.string.prov_test_save), {
-                error = when {
-                    !isHttpUrl(baseUrl) -> R.string.prov_err_url
-                    !headersValid() -> R.string.prov_err_header
-                    needsKey && key.isBlank() -> R.string.prov_err_key
-                    (listOf(ctxText, maxText) + overrides.values.flatMap { listOf(it.first, it.second) }).any { parseTokenInput(it).isFailure } -> R.string.prov_err_limits
-                    else -> null
-                }
-                if (error == null) scope.launch { testAndSave() }
-            }, size = BtnSize.Sm, enabled = testing == null)
+            DButton(stringResource(R.string.prov_test_save), { submitTest() }, size = BtnSize.Sm, enabled = testing == null)
         }
     }
 }
