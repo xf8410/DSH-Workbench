@@ -5,7 +5,7 @@
 # extracts it as node_modules/dsh-purge-community, and the rows in
 # js/packages/bundle-android/cordis.patch.yml mount it. Bump both fields together;
 # PURGE_TGZ=/path/to.tgz builds offline from a staged copy.
-url=https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.20/dsh-purge-community-1.7.20.tgz
-sha256=5b3d66e804ea0b1cf6ef01035a292755ab9fea771b8f5338000954075dd6b45a
-size=2264596
-version=1.7.20
+url=https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.26/dsh-purge-community-1.7.26.tgz
+sha256=a72948e4bec4a8428cc64112bbb82e25c7a6007be06f172d55153284ae9f017d
+size=2083742
+version=1.7.26
