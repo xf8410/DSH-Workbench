@@ -316,6 +316,24 @@ class ModelVerifyTest {
         assertEquals(VerifyFailure.NoToolCall("I cannot call it."), text)
     }
 
+    @Test fun freeChatModelsSelectsAllFreeChatModelsOnly() {
+        val listed = listOf(
+            RemoteModel("vendor/alpha:free", contextWindow = 128_000, free = true),
+            RemoteModel("vendor/beta", contextWindow = 256_000, free = false),
+            RemoteModel("vendor/gamma-free", contextWindow = 64_000, free = true),
+            RemoteModel("vendor/delta-embed-free", contextWindow = 8_000, free = true),
+            RemoteModel("vendor/epsilon", contextWindow = 32_000, free = null),
+            RemoteModel("vendor/zeta:free", contextWindow = 16_000, free = true, chat = false),
+        )
+        assertEquals(listOf("vendor/alpha:free", "vendor/gamma-free"), freeChatModels(listed).map { it.id })
+        // listedFree parses the three shapes the listing actually sends.
+        fun freeOf(body: String) = listedFree(Json.parseToJsonElement(body).jsonObject)
+        assertEquals(true, freeOf("""{"id":"x/y:free"}"""))
+        assertEquals(true, freeOf("""{"id":"x/y","pricing":{"prompt":"0","completion":"0"}}"""))
+        assertEquals(false, freeOf("""{"id":"x/y","pricing":{"prompt":"0.0000001","completion":"0"}}"""))
+        assertNull(freeOf("""{"id":"x/y"}"""))
+    }
+
     @Test fun anthropicModelListingUsesNativeAuthentication() {
         val models = fetchModels(base, "sk-ant", interfaceType = ANTHROPIC_MESSAGES).getOrThrow()
         assertEquals(listOf("claude-test"), models.map { it.id })
