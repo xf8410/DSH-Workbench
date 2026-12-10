@@ -202,6 +202,14 @@ internal fun listedFree(o: JsonObject): Boolean? {
 }
 
 /**
+ * Every free chat model in a listing, in listing order — the set the provider editor
+ * auto-selects once a key + base URL produced a listing, and that 测试并保存 then saves.
+ * Non-chat entries are skipped the same way [rankCandidates] skips them.
+ */
+fun freeChatModels(listed: List<RemoteModel>): List<RemoteModel> =
+    listed.filter { it.free == true && it.chat != false && !looksNonChat(it.id) }
+
+/**
  * The models to test, best first, at most [limit]. [main] (the user's chosen main model) always
  * leads. The pool is [checked] (what the user ticked) when non-empty, else everything [listed];
  * non-chat models are skipped. Order: free models (largest context window first, so a key the
