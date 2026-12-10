@@ -1,0 +1,166 @@
+DSH-Android patch 23: llm-service-lite (vendored @snnh/dsh-llm-service-lite 0.2.1), region blocks and
+the Meta Muse family. Applies on top of 14, 16, 17, 18, 22.
+
+Two things the adapter got wrong on a router (OpenRouter) and a model family the table did not know.
+
+1. A region block was reported as AUTH. OpenRouter answers a model its provider refuses for the
+   caller's region with its own envelope, `{"error":{"message":"Provider returned error","code":403,
+   "metadata":{"raw":"This model is not available in your region."}}}`, and `errorDetail` never reads
+   `error.metadata.raw`, so the only text available was "Provider returned error". The 403 branch then
+   classified it AUTH and the user was told the key was invalid while the same key served every other
+   model. Now the relayed upstream text is extracted and a 403 / 451 whose text names a region block is
+   REGION_BLOCKED with a message that says the key is fine and names the two real remedies.
+
+2. The family table had no Meta Muse rule, so `resolveModel` returned no context window, no output
+   ceiling and no input modalities for `meta/muse-ember-1.1:free` (OpenRouter: 1048576 context,
+   524288 output on the free id, text+image+video input, mandatory reasoning with reasoning_effort
+   minimal..max). The client therefore sized the history as if the context were unknown, refused
+   image/video attachments, and offered no reasoning control. Three rules now cover the family
+   (muse-glimmer-30b separately: 131072 / 16384), the free id's 524288 output ceiling stated as the
+   family default because it is the lower of the two.
+
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -990,6 +990,69 @@
+ 		],
+ 		effortDefault: "medium",
+ 		note: "OpenAI reasoning docs: reasoning_effort defaults to medium (gpt-5.5/5.6/6.x), encrypted replay only, read 2026-10-10"
++	},
++	{
++		family: "meta-muse-ember-1.1-free",
++		match: [/^muse-ember-1\.1:free/],
++		contextWindow: 1048576,
++		maxTokens: 524288,
++		modalities: [
++			"text",
++			"image",
++			"video"
++		],
++		effort: [
++			"minimal",
++			"low",
++			"medium",
++			"high",
++			"xhigh",
++			"max"
++		],
++		effortDefault: "max",
++		thinkingStyle: "effort_only",
++		note: "OpenRouter model page, meta/muse-ember-1.1:free: 1048576 context, 524288 max output (the paid id allows 943718), text+image+video input, reasoning mandatory with reasoning_effort minimal..max default max, read 2026-12-10"
++	},
++	{
++		family: "meta-muse-glimmer",
++		match: [/^muse-glimmer/],
++		contextWindow: 131072,
++		maxTokens: 16384,
++		modalities: [
++			"text",
++			"image"
++		],
++		effort: [
++			"low",
++			"medium",
++			"high",
++			"xhigh"
++		],
++		effortDefault: "medium",
++		thinkingStyle: "effort_only",
++		note: "OpenRouter model page, meta/muse-glimmer-30b: 131072 context, 16384 max output, text+image input, reasoning_effort low..xhigh default medium, read 2026-12-10"
++	},
++	{
++		family: "meta-muse",
++		match: [/^muse-/],
++		contextWindow: 1048576,
++		maxTokens: 524288,
++		modalities: [
++			"text",
++			"image",
++			"video"
++		],
++		effort: [
++			"minimal",
++			"low",
++			"medium",
++			"high",
++			"xhigh",
++			"max"
++		],
++		effortDefault: "medium",
++		thinkingStyle: "effort_only",
++		note: "OpenRouter model pages, the meta/muse-* family (muse-ember, muse-wonder, muse-spark 1.x/1.3): 1048576 context, text+image+video input, reasoning mandatory with reasoning_effort minimal..max; the paid ids allow 943718 output but the free id caps at 524288, so the family states the lower ceiling, read 2026-12-10"
+ 	}
+ ];
+ /**
+@@ -2755,6 +2818,10 @@
+ */
+ function classifyFailure(raw, status, headers, model) {
+ 	const detail = errorDetail(raw);
++	// DSH-Android (patch 23): a router relays the upstream refusal as its own JSON in
++	// `error.metadata.raw` and its `message` says only "Provider returned error", which `errorDetail`
++	// does not look into. Without it a region block cannot be told apart from anything else.
++	const upstream = upstreamRawOf(raw);
+ 	const message = errorMessage(raw, status);
+ 	const facts = providerFacts(status, headers);
+ 	// DSH-Android (patch 17): a 403 that says the balance is exhausted (SiliconFlow, Ark, DashScope) is QUOTA, not AUTH.
+@@ -2761,6 +2828,12 @@
+ 	const exhausted = isQuotaExceededError(detail) || PROVIDER_QUOTA_EXHAUSTED.test(detail) || PROVIDER_QUOTA_EXHAUSTED_EXTRA.test(detail);
+ 	// DSH-Android (patch 18): the key is fine, the account may not use this model (未开通 / no access).
+ 	if (!exhausted && isModelUnavailable(detail, status)) return new LlmError(modelUnavailableMessage(model, message), MODEL_NOT_AVAILABLE_CODE, facts);
++	// DSH-Android (patch 23): a region block is not a bad key. OpenRouter answers a model that Meta or
++	// Google refuses for the caller's region with HTTP 403 "Provider returned error" and puts the real
++	// refusal in `error.metadata.raw`; the 403 branch below then reported AUTH, so the app told the user
++	// the key was invalid while the same key worked for every other model. The model is fine and the
++	// key is fine — only the network exit is in the wrong region.
++	if (status !== void 0 && (status === 403 || status === 451) && REGION_BLOCKED.test(`${detail} ${upstream}`)) return new LlmError(regionBlockedMessage(model, upstream === "" ? detail : `${message} ${upstream}`), REGION_BLOCKED_CODE, facts);
+ 	if (status === 401 || status === 403 && !exhausted) return new LlmError(message, "AUTH", facts);
+ 	if (exhausted || status === 402) return new LlmError(message, "QUOTA", facts);
+ 	if (isContextWindowExceededError(detail) || PROVIDER_CONTEXT_OVERFLOW.test(detail)) return new LlmError(message, "CONTEXT_WINDOW_EXCEEDED", facts);
+@@ -2801,6 +2874,48 @@
+ }
+ /** DSH-Android (patch 18). The account has not enabled the model, or may not use it. Not retried. */
+ const MODEL_NOT_AVAILABLE_CODE = "MODEL_NOT_AVAILABLE";
++/** DSH-Android (patch 23). The provider does not serve this model in the caller's region. Not retried. */
++const REGION_BLOCKED_CODE = "REGION_BLOCKED";
++/**
++* DSH-Android (patch 23). Region refusals as providers spell them: Meta and Google behind OpenRouter
++* ("This model is not available in your region.", "This resource is not available in your region"),
++* OpenAI and Anthropic behind a `country` / `region` block, and the Chinese platforms' 地区 wording.
++*/
++const REGION_BLOCKED = /not available in (?:your|this) (?:region|country|territory|location)|(?:model|resource|service) is not available in your region|unsupported_country|country[_ -]not[_ -]supported|region[_ -]not[_ -]supported|not available for your (?:region|country)|地区(?:限制|不可用|不支持)|不支持(?:该|此|您所在)?地区/iu;
++/**
++* DSH-Android (patch 23). The upstream refusal a router hides inside its own error envelope.
++*
++* OpenRouter answers a model its provider refuses with its own body — `{"error":{"message":"Provider
++* returned error","code":403,"metadata":{"raw":"This model is not available in your region."}}}`` — so
++* the words that identify the failure are in `error.metadata.raw` (a JSON string, occasionally a
++* nested object) and `errorDetail` never sees them.
++* @param raw - the decoded provider error body, or an in-band error event.
++* @returns the relayed upstream text, or `""` when the body carries none.
++*/
++function upstreamRawOf(raw) {
++	const envelope = typeof raw === "object" && raw !== null ? raw : {};
++	const error = typeof envelope.error === "object" && envelope.error !== null ? envelope.error : envelope;
++	const metadata = typeof error.metadata === "object" && error.metadata !== null ? error.metadata : {};
++	const parts = [
++		metadata.raw,
++		metadata.upstream_error,
++		metadata.provider_message,
++		metadata.original_error
++	].filter((value) => typeof value === "string" && value.length > 0);
++	return parts.join(" ");
++}
++/**
++* DSH-Android (patch 23). The message for a region-blocked model: what failed, that the key is fine,
++* and the two things that actually fix it. The provider's own words are kept, URLs redacted.
++* @param model - the model id the request named, when known.
++* @param serverMessage - the router's message plus the relayed upstream text.
++* @returns the user-facing message.
++*/
++function regionBlockedMessage(model, serverMessage) {
++	const own = redactUrls(String(serverMessage)).replace(/\s+/gu, " ").trim().slice(0, 400);
++	const who = typeof model === "string" && model !== "" ? `model "${model}"` : "the model";
++	return `llm-service-lite: the provider does not serve ${who} in this region (HTTP 403). The key is valid — route the request through a network exit in a region the provider serves (a VPN / proxy node), or choose a model that is not region-blocked. Provider said: ${own}`;
++}
+ /** The model must be switched on first: Ark `ModelNotOpen`, 未开通. */
+ const MODEL_NOT_ACTIVATED = /not (?:been )?activated|has not activated|activate the model|ModelNotOpen|model is not enabled|not subscribed to (?:this|the) model|未开通|请开通|需要开通|开通后/iu;
+ /** The account / project / key may not use it: DashScope `Model.AccessDenied`, Zhipu 1220, SiliconFlow 30011, OpenAI project access. */
