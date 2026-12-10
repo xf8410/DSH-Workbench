@@ -1,0 +1,72 @@
+name: diag-probe
+
+# TEMPORARY diagnostic workflow. Prints bounded excerpts of the files needed to
+# implement free-model autopick (Providers / ModelVerify / ProvidersUi /
+# SettingsViewModel) plus the github tool truncation helpers, so the agent can
+# read them from the CI job log without the file-read truncation.
+# Delete this file once the feature lands.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/diag-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Dump bounded excerpts
+        run: |
+          set -u
+          ln() { grep -n "$2" "$1" 2>/dev/null | head -1 | cut -d: -f1; }
+          show() {
+            f="$1"; pat="$2"; n="${3:-30}"
+            s=$(ln "$f" "$pat")
+            echo "--- $f @ $pat line=$s"
+            if [ -n "$s" ]; then sed -n "${s},$((s+n))p" "$f"; else echo "(not found)"; fi
+          }
+          echo "===DIAG START==="
+          echo "HEAD: $(git rev-parse HEAD 2>/dev/null)"
+          echo "--- version.properties"; cat version.properties 2>/dev/null || true
+          echo "--- js/purge-community.pin"; cat js/purge-community.pin 2>/dev/null || true
+          echo "--- bundle-android files list"; grep -A12 '"files"' js/packages/bundle-android/package.json 2>/dev/null || true
+          echo "--- freemodel.mjs present?"; ls -l js/packages/bundle-android/freemodel.mjs 2>/dev/null || echo "absent"
+          echo "=== PURGE ROWS in cordis.patch.yml ==="
+          grep -n -C 2 "purge" js/packages/bundle-android/cordis.patch.yml 2>/dev/null | head -n 120 || true
+          P=app/src/main/java/io/github/jackwener/dsh/core/provider/Providers.kt
+          M=app/src/main/java/io/github/jackwener/dsh/core/provider/ModelVerify.kt
+          U=app/src/main/java/io/github/jackwener/dsh/feature/settings/ProvidersUi.kt
+          V=app/src/main/java/io/github/jackwener/dsh/feature/settings/SettingsViewModel.kt
+          echo "=== Providers.kt ==="
+          show "$P" "data class RemoteModel" 8
+          show "$P" "fun fetchModels" 30
+          show "$P" "fun parseModels" 35
+          show "$P" "fun listedAsChat" 25
+          show "$P" "fun listedWithTools" 25
+          show "$P" "listedFree" 25
+          echo "--- grep free in Providers.kt"; grep -n "free\|Free\|pricing" "$P" | head -n 40 || true
+          echo "=== ModelVerify.kt ==="
+          show "$M" "fun rankCandidates" 30
+          show "$M" "fun planSave" 30
+          show "$M" "fun planTest" 30
+          show "$M" "fun looksNonChat" 20
+          echo "=== ProvidersUi.kt (grep context) ==="
+          grep -n -C 6 "fun testAndSave\|fun applyListing\|rankCandidates\|planSave\|saveTested\|verifyModels\|fetchModels" "$U" 2>/dev/null | head -n 220 || true
+          echo "=== SettingsViewModel.kt (grep context) ==="
+          grep -n -C 6 "fun setModel\|fun saveTested\|fun checkModel\|fun fetchModels\|fun verifyModels" "$V" 2>/dev/null | head -n 200 || true
+          echo "=== truncation helpers search ==="
+          grep -rn "工具结果过长\|truncat\|MAX_CHARS\|MAX_LINE\|slice(0," app/src/main/java/io/github/jackwener/dsh/core/capability js/packages/plugin-extensions js/packages/plugin-device 2>/dev/null | head -n 160 || true
+          echo "=== github tool definitions search ==="
+          grep -rn "github_read_file\|github_update_file" app/src/main/java js/packages 2>/dev/null | head -n 80 || true
+          echo "=== provider tests ==="
+          find app/src/test -iname "*Provider*" -o -iname "*ModelVerify*" -o -iname "*Providers*" 2>/dev/null | head -n 40
+          echo "===DIAG END==="
