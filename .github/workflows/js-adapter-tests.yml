@@ -1,0 +1,79 @@
+name: js-adapter-tests
+
+# The provider adapter is the only place that talks to a model, and until this workflow existed CI
+# never executed a line of it: js/test/*.test.mjs carries the tests for patches 14, 16, 17, 18, 22 and
+# 23, and nothing ran them, so a green "Android build" said nothing about the wire, the stream parse
+# or the error classification. This runs them against the engine tree the app actually ships.
+on:
+  workflow_run:
+    workflows: ["Android build"]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - 'js/**'
+      - '.github/workflows/js-adapter-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-adapter-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-tests:
+    # After an "Android build" run only a green one is worth auditing; pull_request and manual runs
+    # always go.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out the audited commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+
+      # Same script and env as the release build, so these tests see exactly what the app packages.
+      - name: Build the engine tree (npm ci + every patch)
+        env:
+          OUT_DIR: ${{ github.workspace }}/toolchains/out/engine
+        run: bash js/build-engine.sh
+
+      - name: Provider wire and error-classification tests
+        env:
+          DSH_STAGE_NM: ${{ github.workspace }}/toolchains/out/engine-build/stage/node_modules
+        run: |
+          set -euo pipefail
+          node --test \
+            js/test/provider-network.test.mjs \
+            js/test/provider-protocol.test.mjs \
+            js/test/provider-headers.test.mjs \
+            js/test/gateway-replay.test.mjs \
+            js/test/provider-region-block.test.mjs
+
+      # A green release build proves the APK unpacked; it never proved the engine inside it came from
+      # the commit being built — a cached assets task ships the previous engine and stays green.
+      # engine-version.txt carries the input hash, so comparing the two is an identity check.
+      - name: The published APK ships the engine this commit built
+        if: ${{ github.event_name == 'workflow_run' }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/${{ github.repository }}/releases/download/workbench-latest/dsh-workbench.apk"
+          apk="$RUNNER_TEMP/dsh-workbench.apk"
+          curl -fsSL --retry 3 --retry-delay 2 -o "$apk" "$url"
+          unzip -p "$apk" assets/engine.zip > "$RUNNER_TEMP/shipped-engine.zip"
+          unzip -p "$RUNNER_TEMP/shipped-engine.zip" engine-version.txt | tr -d '\r\n' > "$RUNNER_TEMP/shipped-version.txt"
+          tr -d '\r\n' < "$GITHUB_WORKSPACE/toolchains/out/engine/engine-version.txt" > "$RUNNER_TEMP/built-version.txt"
+          echo "built:   $(cat "$RUNNER_TEMP/built-version.txt")"
+          echo "shipped: $(cat "$RUNNER_TEMP/shipped-version.txt")"
+          if ! cmp -s "$RUNNER_TEMP/built-version.txt" "$RUNNER_TEMP/shipped-version.txt"; then
+            echo "::error::the published APK carries a different engine than ${{ github.event.workflow_run.head_sha }} built (stale assets, or the release was not refreshed)"
+            exit 1
+          fi
