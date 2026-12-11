@@ -28,7 +28,7 @@
 import { costOf, DEFAULT_PRICES } from './pricing.js'
 import { createStore, defaultRoot, sessionsRootOf, windowTotals } from './store.js'
 import { listSessionLogs } from './reader.js'
-import { readContextBreakdown } from './context.js'
+import { readContextBreakdown, formatContext } from './context.js'
 
 export { costOf, DEFAULT_PRICES, defaultRoot, sessionsRootOf }
 export { readContextBreakdown }
@@ -117,18 +117,7 @@ export function apply(ctx, config = {}) {
       try {
         const breakdown = readContextBreakdown(log.file)
         const sessionId = String(log.file).split('/').slice(-2, -1)[0] ?? ''
-        return {
-          ok: true,
-          action,
-          session: {
-            id: sessionId,
-            project: log.project ?? '',
-            file: log.file,
-            sizeBytes: log.size ?? null,
-            ageMs: Number.isFinite(log.mtime) ? Date.now() - log.mtime : null,
-          },
-          ...breakdown,
-        }
+        return formatContext(breakdown, { id: sessionId, project: log.project ?? '' })
       } catch (error) {
         return {
           ok: false,
