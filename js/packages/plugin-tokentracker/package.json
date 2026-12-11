@@ -1,7 +1,7 @@
 {
   "name": "@dsh-android/plugin-tokentracker",
   "version": "0.1.0",
-  "description": "TokenTracker for DSH on the phone: folds the usage of every settled assistant message in $DSH_HOME/sessions into per-day / per-model / per-session token and CNY cost totals, and exports a TokenTracker-shaped records.jsonl. Metadata only, offline, no native modules.",
+  "description": "TokenTracker for DSH on the phone: folds the usage of every settled assistant message in $DSH_HOME/sessions into per-day / per-model / per-session token and CNY cost totals, exports a TokenTracker-shaped records.jsonl, and breaks the newest session log down by event type (`context` action: chars / CJK / estimated tokens, model config, tool-schema size, real usage and cache-hit rate) so you can see where the context window goes. Metadata only, offline, no native modules.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -11,6 +11,7 @@
     "./reader": "./reader.js",
     "./store": "./store.js",
     "./pricing": "./pricing.js",
+    "./context": "./context.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -18,6 +19,7 @@
     "reader.js",
     "store.js",
     "pricing.js",
+    "context.js",
     "package.json"
   ],
   "engines": {
@@ -30,6 +32,7 @@
     "tokens",
     "cost",
     "usage",
+    "context",
     "android"
   ]
 }
