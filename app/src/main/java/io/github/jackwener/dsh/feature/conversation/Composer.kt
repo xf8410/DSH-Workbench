@@ -196,6 +196,7 @@ fun Composer(
     onModel: (String, String) -> Unit,
     onEffort: (Effort) -> Unit,
     contextTokens: Long,
+    stats: ContextStats? = null,
     onSend: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -351,7 +352,7 @@ fun Composer(
             if (showChips && mode != null) ModeChip(mode, modes, modeLocked, narrow, onMode, onManageModes, modeOpen, { modeOpen = it }, settled)
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-            if (showChips && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
+            if (showChips && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource, stats)
             if (showChips) Box(Modifier.weight(1f, fill = false)) {
                 // Third-party models: the levels the engine reports for them (#46); the chip names the level in effect.
                 val defaultLabel = stringResource(R.string.effort_default)
@@ -457,9 +458,33 @@ fun SendButton(running: Boolean, empty: Boolean, onSend: () -> Unit, onStop: () 
     }
 }
 
+/** dsh ContextMeter 面板的数据：一次传进来，避免面板自己去拉。 */
+data class ContextStats(
+    val usage: io.github.jackwener.dsh.core.session.Usage = io.github.jackwener.dsh.core.session.Usage(),
+    val turns: Int = 0,
+    val steps: Int = 0,
+    val elapsedMs: Long = 0,
+    val toolMs: Long = 0,
+)
+
+private fun fmtDuration(ms: Long): String {
+    if (ms <= 0L) return "—"
+    val s = ms / 1000L
+    return if (s >= 60L) (s / 60L).toString() + "分" + (s % 60L).toString() + "秒" else s.toString() + "秒"
+}
+
+private fun hitRate(u: io.github.jackwener.dsh.core.session.Usage): String {
+    val denom = u.cacheRead + u.uncached
+    return if (denom <= 0L) "—" else (u.cacheRead * 100L / denom).toString() + "%"
+}
+
 /** dsh ContextMeter: 14 dp ring + percentage; tap for the occupancy panel. */
 @Composable
-fun ContextRing(tokens: Long, window: Long, source: io.github.jackwener.dsh.core.provider.LimitSource? = null) {
+fun ContextRing(
+    tokens: Long, window: Long,
+    source: io.github.jackwener.dsh.core.provider.LimitSource? = null,
+    stats: ContextStats? = null,
+) {
     val c = Dsh.colors
     var open by remember { mutableStateOf(false) }
     val frac = (tokens.toFloat() / window).coerceIn(0f, 1f)
@@ -476,7 +501,7 @@ fun ContextRing(tokens: Long, window: Long, source: io.github.jackwener.dsh.core
             Text("$pct%", style = DshType.xs13, color = c.labelTertiary)
         }
         DMenu(open, { open = false }) {
-            Column(Modifier.width(240.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(300.dp).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.context_used), style = DshType.xs13, color = c.labelSecondary)
                     Text(" $pct%", style = DshType.xs13.copy(fontWeight = FontWeight(600)), color = c.labelPrimary)
@@ -489,6 +514,35 @@ fun ContextRing(tokens: Long, window: Long, source: io.github.jackwener.dsh.core
                 // Third-party windows come from /models, the user, or the default: say which.
                 if (source != null) Text(stringResource(R.string.context_window_src, Fmt.tokens(window),
                     stringResource(io.github.jackwener.dsh.feature.settings.limitSourceLabel(source))), style = DshType.xxs12, color = c.labelTertiary)
+                if (stats != null) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.borderL2))
+                    Text("会话统计", style = DshType.xs13, color = c.labelSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("轮次 " + stats.turns, style = DshType.xxs12, color = c.labelTertiary)
+                        Spacer(Modifier.width(12.dp))
+                        Text("步数 " + stats.steps, style = DshType.xxs12, color = c.labelTertiary)
+                        Spacer(Modifier.weight(1f))
+                        Text("用时 " + fmtDuration(stats.elapsedMs), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("工具用时 " + fmtDuration(stats.toolMs), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.borderL2))
+                    Text("Token 用量", style = DshType.xs13, color = c.labelSecondary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("未缓存输入 " + Fmt.tokens(stats.usage.uncached), style = DshType.xxs12, color = c.labelTertiary)
+                        Spacer(Modifier.weight(1f))
+                        Text("缓存读取 " + Fmt.tokens(stats.usage.cacheRead), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("输出 " + Fmt.tokens(stats.usage.output), style = DshType.xxs12, color = c.labelTertiary)
+                        Spacer(Modifier.weight(1f))
+                        Text("缓存命中 " + hitRate(stats.usage), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    if (stats.usage.reasoning > 0L) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("推理输出 " + Fmt.tokens(stats.usage.reasoning), style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                }
             }
         }
     }
