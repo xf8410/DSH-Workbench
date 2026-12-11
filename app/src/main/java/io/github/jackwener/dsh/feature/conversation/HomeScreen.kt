@@ -228,6 +228,13 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         live.question != null -> QuestionCard(live.question, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
         else -> Composer(
             composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, model.effort, vm::setModel, vm::setEffort, conv.contextTokens,
+            stats = ContextStats(
+                usage = conv.usage,
+                turns = conv.turns.size,
+                steps = conv.turns.sumOf { t -> t.blocks.count { it is io.github.jackwener.dsh.core.session.Block.Tool } },
+                elapsedMs = conv.turns.sumOf { t -> (t.endTime ?: t.startTime) - t.startTime },
+                toolMs = conv.turns.sumOf { t -> t.blocks.filterIsInstance<io.github.jackwener.dsh.core.session.Block.Tool>().sumOf { b -> (b.endTime ?: b.startTime) - b.startTime } },
+            ),
             onSend = { voice.cancel(); send() },
             onStop = { vm.stop() },
             reasoning = model.reasoning(settings.reasoningCatalog), reasoningChoice = model.reasoningChoice, onReasoning = vm::setReasoning,
