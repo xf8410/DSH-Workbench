@@ -9,6 +9,12 @@
 // network call, and it exports a TokenTracker-shaped record stream that the
 // desktop CLI can ingest unchanged.
 //
+// The `context` action answers a different question — where the context window
+// actually goes. It classifies every row of the newest session log by `type` and
+// keeps only lengths (chars / CJK count), plus the model config and the tool
+// schema payload size from the last `request/header`. No prompt text, assistant
+// body, tool argument or command output is retained.
+//
 // Contract notes:
 //  - metadata only: prompts, assistant bodies, tool arguments and command output
 //    are never read into the store;
@@ -21,14 +27,17 @@
 
 import { costOf, DEFAULT_PRICES } from './pricing.js'
 import { createStore, defaultRoot, sessionsRootOf, windowTotals } from './store.js'
+import { listSessionLogs } from './reader.js'
+import { readContextBreakdown } from './context.js'
 
 export { costOf, DEFAULT_PRICES, defaultRoot, sessionsRootOf }
+export { readContextBreakdown }
 
 export const name = 'android-tokentracker'
 export const inject = ['tools']
 
 const WINDOWS = new Set(['today', '7d', '30d', 'all'])
-const ACTIONS = new Set(['status', 'scan', 'stats', 'models', 'sessions', 'days', 'export'])
+const ACTIONS = new Set(['status', 'scan', 'stats', 'models', 'sessions', 'days', 'export', 'context'])
 const STALE_MS = 60_000
 const TOP = 8
 
@@ -60,6 +69,16 @@ const byCostDesc = (bucketMap, limit) =>
     .sort((a, b) => b.costCNY - a.costCNY || b.total - a.total)
     .slice(0, limit)
 
+/** Newest session log under the sessions root, or null. */
+const newestLog = (sessionsRoot) => {
+  try {
+    const logs = listSessionLogs(sessionsRoot)
+    return logs.length > 0 ? logs[0] : null
+  } catch {
+    return null
+  }
+}
+
 export function apply(ctx, config = {}) {
   const store = createStore(config)
   let disposed = false
@@ -81,6 +100,48 @@ export function apply(ctx, config = {}) {
     const limit = Number.isFinite(Number(args?.limit)) && Number(args.limit) > 0
       ? Math.min(50, Math.floor(Number(args.limit)))
       : TOP
+
+    // `context` never touches the aggregate store: it reads one log file only, and a
+    // decode failure must not fall through to the cheap path and answer the wrong thing.
+    if (action === 'context') {
+      const log = newestLog(store.sessionsRoot)
+      if (!log) {
+        return {
+          ok: false,
+          action,
+          error: 'no session logs found',
+          sessionsRoot: store.sessionsRoot,
+          hint: 'run any turn first; logs live under $DSH_HOME/sessions/<project>/<session>/session.vN.jsonl[.zstd]',
+        }
+      }
+      try {
+        const breakdown = readContextBreakdown(log.file)
+        const sessionId = String(log.file).split('/').slice(-2, -1)[0] ?? ''
+        return {
+          ok: true,
+          action,
+          session: {
+            id: sessionId,
+            project: log.project ?? '',
+            file: log.file,
+            sizeBytes: log.size ?? null,
+            ageMs: Number.isFinite(log.mtime) ? Date.now() - log.mtime : null,
+          },
+          ...breakdown,
+        }
+      } catch (error) {
+        return {
+          ok: false,
+          action,
+          error: String(error?.message ?? error),
+          file: log.file,
+          hint: error?.code === 'NO_ZSTD'
+            ? 'this node lacks zlib.zstdDecompressSync (needs Node 22.15+)'
+            : 'decode failed: the log may be mid-write; retry after the next turn',
+        }
+      }
+    }
+
     let state
     try {
       state = action === 'scan' ? store.scan() : store.ensure(STALE_MS)
@@ -187,14 +248,17 @@ export function apply(ctx, config = {}) {
       + 'tokens per model, into today / 7d / 30d / all-time totals with an estimated CNY cost, and '
       + 'exports a records.jsonl the TokenTracker CLI can ingest. Use it for "how many tokens did I use", '
       + '"what did this session cost", "which model eats my quota", or before a long task to see the '
-      + 'current spend. Actions: stats (default), status, scan, models, sessions, days, export. '
-      + 'No prompt text, tool output or file content is read or stored.',
+      + 'current spend. Actions: stats (default), status, scan, models, sessions, days, export, '
+      + 'context (newest session log broken down by event type: chars, CJK, estimated tokens, plus '
+      + 'model config and tool-schema payload size — this answers "where did the context go"). '
+      + 'No prompt text, tool output or file content is read or stored; `context` keeps lengths only.',
     parameters: {
       action: {
         type: 'string',
         description: 'stats (window totals, default) | status (store, scan health, today) | scan (rescan session logs now) '
           + '| models (per-model and per-provider spend) | sessions (per-session spend) | days (daily series) '
-          + '| export (where records.jsonl is written)',
+          + '| export (where records.jsonl is written) '
+          + '| context (context composition of the newest session: per-type chars / est tokens / tool schema size / model config)',
       },
       window: { type: 'string', description: 'today (default) | 7d | 30d | all' },
       limit: { type: 'number', description: `how many rows to return for list actions (default ${TOP}, max 50)` },
