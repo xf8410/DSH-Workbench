@@ -70,3 +70,32 @@ node "$C" --top 50           # 列最大 50 个事件
 1. **先量再改** —— 不跑 `ctx.mjs` 就下结论都是猜
 2. **只信 session 日志** —— 不估算、不推测
 3. **改完复测** —— 再跑一次对比
+
+## 三个脚本
+
+```bash
+S="<本技能目录>"
+
+node "$S/ctx.mjs"                # 分析 token 分布（默认最新 session）
+node "$S/ctx.mjs" --all --top 50
+
+node "$S/apply.mjs"                        # 扫描可剪多少
+node "$S/apply.mjs" --apply                # 实际剪：>2KB 文本保留头 1500 字，全文落 /sdcard/umameta/out/ctx-spill/
+node "$S/apply.mjs" --apply --id <sid>     # 只剪指定会话
+node "$S/apply.mjs" --restore --id <sid>   # 还原（.orig 备份）
+
+node "$S/install.mjs"            # 幂等注入输出纪律/去重/瘦身规则到 prompt-inject.md
+```
+
+App 覆盖更新后一键恢复：
+
+```bash
+sh /sdcard/umameta/dsh-plugin/restore.sh
+```
+
+## 剪裁口径
+
+- 只剪 `session.v4.jsonl.zstd` 里 **>2KB** 的文本字段（`content`/`text`/`output`/`message`/`result`/`stdout`/`stderr`）
+- 保留头部 1500 字符 + `…[余 N 字符已剪，全文 路径]`
+- 5 分钟内被写过的会话视为活跃，跳过
+- 每个文件先备份 `.orig`，`--restore` 可还原
