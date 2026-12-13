@@ -36,10 +36,14 @@ frontmatter 必须有 `name` 和 `description`，`name` 用 kebab-case 且与文
       - /绝对路径/skills/redteam
 ```
 
-## 技能清单（23）
+## 技能清单（24）
 
 active-scan、asset-correlation、browser-automation、chisel-tunnel、cn-proxy-pool、
-credential-attack、dir-bruteforce、fofa-recon、frp-tunnel、fscan-intranet、
+credential-attack、ctx-slim、dir-bruteforce、fofa-recon、frp-tunnel、fscan-intranet、
 gogo-intranet、kimi-webbridge、lateral-movement、nuclei-scan、passive-recon、
 recon-pipeline、redteam-setup、shell-handler、suo5-tunnel、unauth-exploit、
 vps-reverse-shell、web-fingerprint、webshell-toolkit
+
+> `ctx-slim`：会话 token 分布分析与压缩建议，脚本在 `plugins/ctx-slim/`（纯 node，读
+> `$DSH_HOME/sessions`，不需要设备与网络）；同目录 `apply.mjs` 负责把 CTX-SLIM 规则写进
+> prompt-inject，`restore.sh` 一键回滚。
