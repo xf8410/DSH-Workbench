@@ -10,8 +10,13 @@
     ".": "./index.js",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "store.js", "conversations.js", "package.json"],
+  "files": [
+    "index.js",
+    "store.js",
+    "conversations.js",
+    "package.json"
+  ],
   "engines": {
-    "dsh": "0.2.1-rc.5"
+    "dsh": "0.3.0-rc.2"
   }
 }

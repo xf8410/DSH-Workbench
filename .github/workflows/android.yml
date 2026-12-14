@@ -39,7 +39,7 @@ jobs:
       - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -243,7 +243,7 @@ jobs:
       - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

@@ -8,7 +8,7 @@
 //   $DSH_HOME/android/last-crash.json         the last fatal error and the packages on its stack
 //   $DSH_HOME/android/app-layer.patch.yml     the app's settings layer (a launcher --patch overlay)
 //   $DSH_HOME/profiles/android/{pnpm-workspace.yaml,.pnpmfile.cjs}   kept in shape at every boot
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -160,13 +160,20 @@ export function registryPlanFromEnv(env = process.env) {
 /** Package names (outermost first) whose files appear on [stack] under [nodeModules]. */
 export function packagesOnStack(stack, nodeModules) {
   const out = []
-  const marker = nodeModules.replace(/\/+$/, '') + '/'
+  // Android's app data dir is reached through /data/user/0 -> /data/data; Node reports the real
+  // path in stack traces while DSH_HOME keeps the symlinked one. Match both spellings.
+  const dirs = [nodeModules.replace(/\/+$/, '')]
+  try { dirs.push(realpathSync(nodeModules).replace(/\/+$/, '')) } catch {}
+  const markers = [...new Set(dirs)].map(dir => dir + '/')
   for (const line of String(stack ?? '').split('\n')) {
     let text = line
     try { text = decodeURIComponent(line) } catch {}
-    let i = text.indexOf(marker)
-    if (i < 0) continue
-    let rest = text.slice(i + marker.length)
+    let rest
+    for (const marker of markers) {
+      const i = text.indexOf(marker)
+      if (i >= 0) { rest = text.slice(i + marker.length); break }
+    }
+    if (rest === undefined) continue
     // nested node_modules (a dependency of a dependency): the outermost package owns the file
     const parts = rest.split('/')
     const name = parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]

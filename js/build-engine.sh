@@ -122,10 +122,14 @@ node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" \
 
 # ── 4. host-native test bindings (only used by test/host-e2e.mjs, never zipped) ─
 rm -rf "${HOST_NATIVE:?}"
-if [[ "$(uname -s)-$(uname -m)" == "Linux-aarch64" ]]; then
-  mkdir -p "$HOST_NATIVE"
-  cp "$NM/@deepseek-ai/node-addon-system-linux-arm64/bin/glibc/system.node" "$HOST_NATIVE/libdsh_flock.so"
-  log "host test bindings -> $HOST_NATIVE"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  case "$(uname -m)" in aarch64) __host_arch=arm64 ;; x86_64) __host_arch=x64 ;; esac
+  __host_bind="$NM/@deepseek-ai/node-addon-system-linux-${__host_arch:-none}/bin/glibc/system.node"
+  if [[ -f "$__host_bind" ]]; then
+    mkdir -p "$HOST_NATIVE"
+    cp "$__host_bind" "$HOST_NATIVE/libdsh_flock.so"
+    log "host test bindings -> $HOST_NATIVE"
+  fi
 fi
 
 # ── 5. patches ───────────────────────────────────────────────────────────────
@@ -161,7 +165,8 @@ log "pruning"
 before_kb=$(du -sk "$NM" | cut -f1)
 rm_pkg() { for d in "$@"; do [[ -e "$NM/$d" ]] && rm -rf "${NM:?}/$d"; done; return 0; }
 # Big optional payloads the android profile never loads.
-rm_pkg @deepseek-ai/libreoffice-kit-wasm
+rm_pkg @deepseek-ai/libreoffice-kit
+for d in "$NM"/@deepseek-ai/libreoffice-kit-*; do [[ -e "$d" ]] && rm -rf "$d"; done
 # The profile disables `llm-pi-ai` (DeepSeek-only product): pi-ai and the provider SDKs only it
 # reaches (openai, @anthropic-ai, @google/genai, @aws-sdk, @smithy, …; computed from the lockfile).
 mapfile -t pi_only < <(node "$JS_DIR/scripts/unreachable.mjs" "$STAGE/package-lock.json" @earendil-works/pi-ai)
@@ -214,10 +219,10 @@ links=$(find "$STAGE" -type l | wc -l)
 [[ "$links" -eq 0 ]] || { find "$STAGE" -type l | head >&2; die "$links symlinks remain in the engine tree"; }
 [[ -f "$NM/@deepseek-ai/dsh/lib/bin.js" ]] || die "missing dsh entry point"
 grep -q 'libdsh_flock.so' "$NM/@deepseek-ai/node-addon-system/lib/flock.js" || die "flock patch missing"
-grep -q '"@dsh-android/bundle-android"' "$NM/@deepseek-ai/dsh-app-boot/lib/index.js" || die "profile template patch missing"
+grep -q '"@dsh-android/bundle-android"' "$NM/@deepseek-ai/dsh-official-bundles/lib/index.js" || die "profile template patch missing"
 grep -q 'sdkExtensions' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" || die "SDK extension patch missing"
 grep -q 'expose-internals' "$NM/node-addon-require-builtin/lib/index.js" || die "require-builtin patch missing"
-grep -q 'promptTimeZone' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" || die "SDK prompt time-zone patch missing"
+grep -q 'promptTimeZone' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" || die "SDK prompt time zone support missing (dsh 0.3.0+)"
 [[ -f "$NM/@deepseek-ai/dsh-time-context/package.json" && -f "$NM/@deepseek-ai/dsh-tool-ask-user/package.json" ]] || die "time-context / ask-user packages missing"
 [[ ! -e "$NM/@earendil-works/pi-ai" && ! -e "$NM/openai" ]] || die "provider SDK prune failed"
 [[ -f "$NM/@img/sharp-wasm32/package.json" ]] || die "sharp wasm build missing"
@@ -227,8 +232,9 @@ grep -q 'patch 16' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-ser
 grep -q 'patch 17' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite reasoning echo / gateway compatibility patch missing"
 grep -q 'patch 18' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite route headers / model access patch missing"
 grep -q 'patch 22' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite declared reasoning patch (22) missing"
+grep -q 'function assertUsableApiKey' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite local api-key patch (24) missing"
 grep -q 'patch 15' "$NM/@deepseek-ai/dsh-http-proxy/lib/index.js" || die "http-proxy exclusion-glob patch missing"
-grep -q 'appendPluginRecord' "$NM/@deepseek-ai/dsh-session/lib/index.js" || die "dsh-session lacks appendPluginRecord (plugin-mode records its selection with it)"
+grep -q 'appendPluginRecord' "$NM/@deepseek-ai/dsh-session-store/lib/index.js" || die "dsh-session-store lacks appendPluginRecord (plugin-mode records its selection with it)"
 [[ -f "$NM/@dsh-android/plugin-mode/index.js" ]] || die "plugin-mode missing"
 [[ -f "$NM/@dsh-android/plugin-tokentracker/index.js" && -f "$NM/@dsh-android/plugin-tokentracker/reader.js" ]] || die "plugin-tokentracker missing (TokenTracker usage ledger)"
 # Bundled prompt-rules plugin: entry point, its own bundle patch, and the rows that mount it.

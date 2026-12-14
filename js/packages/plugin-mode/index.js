@@ -34,13 +34,14 @@ const SHELL = new Set(['bash', 'pwsh'])
 const FILES_READ = new Set(['read', 'read_image', 'glob', 'grep'])
 const FILES_WRITE = new Set(['write', 'edit'])
 const WEB = new Set(['web_search', 'web_fetch'])
-const SUBAGENT = new Set(['subagent', 'subagent_fork', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents'])
+const SUBAGENT = new Set(['subagent', 'subagent_fork', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'wait_agent'])
 export const CATEGORIES = Object.freeze({
   shell: n => SHELL.has(n) || n.startsWith('terminal_') || n.startsWith('job_'),
   files_read: n => FILES_READ.has(n),
   files_write: n => FILES_WRITE.has(n),
   web: n => WEB.has(n),
-  subagent: n => SUBAGENT.has(n),
+  // team_task_*: dsh agent teams (a shared task list for a subagent tree).
+  subagent: n => SUBAGENT.has(n) || n.startsWith('team_task_'),
 })
 /** Third-party plugin and MCP tools; membership is dynamic (see categoryOf). */
 export const EXTENSIONS = 'extensions'
@@ -180,7 +181,7 @@ export function recordedModeId(session) {
 let defaultAppend
 /** dsh's plugin-record writer (an ignorable, never model-visible log entry), loaded on first use. */
 async function appendRecord(session, type, data) {
-  defaultAppend ??= import('@deepseek-ai/dsh-session').then(m => m.appendPluginRecord).catch(() => null)
+  defaultAppend ??= import('@deepseek-ai/dsh-session-store').then(m => m.appendPluginRecord).catch(() => null)
   const append = await defaultAppend
   if (typeof append !== 'function') return
   append(session, type, data)
@@ -228,9 +229,15 @@ export function apply(ctx, config = {}) {
   /** Names a restriction on [agent]'s scope may name (dsh rejects unknown ones). */
   const restrictable = agent => {
     try {
-      const names = ctx.tools.view?.(agent)?.restrictableNames
+      const names = ctx.tools.names?.(agent)?.restrictable
       if (names instanceof Set) return [...names]
     } catch {}
+    try {
+      const legacy = ctx.tools.view?.(agent)?.restrictableNames
+      if (legacy instanceof Set) return [...legacy]
+    } catch {}
+    try { return (ctx.tools.getAll?.(agent) ?? []).map(s => s.name) } catch {}
+    try { return (ctx.tools.getAll?.() ?? []).map(s => s.name) } catch {}
     try { return ctx.tools.schemas().map(s => s.name) } catch { return [] }
   }
 

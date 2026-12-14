@@ -14,7 +14,7 @@
 //  - skill import and MCP helpers.
 // Every operation returns plain JSON; failures are UserError objects (errors.js), never throws
 // for an expected refusal.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_INDEXES, bundlesOf, installedOf, isThirdParty, migrateIndexes, settleSafeMode, registryPlanFromEnv, paths as pathsOf, preparePnpmProject, readManifest, readState, removeTree, writeState } from './boot.js'
@@ -25,6 +25,7 @@ import { skillScripts } from './skills.js'
 export const name = 'android-extensions'
 export const inject = ['loader', 'profileContext']
 
+const realOr = p => { try { return realpathSync(p) } catch { return p } }
 const NOTIFY = (ctx, method, params) => { try { ctx.emit('sdk-extensions/notify', method, params) } catch {} }
 const log = (level, message) => process.stderr.write(`[android-extensions] ${level === 'info' ? '' : level + ': '}${message}\n`)
 
@@ -205,10 +206,19 @@ export function apply(ctx) {
   }
   const entryIdOf = async entry => { try { return (await import('@deepseek-ai/dsh-host-plugin-inventory')).pluginEntryId(entry.id) } catch { return entry?.id } }
 
+  const toolNames = () => {
+    try {
+      const tools = ctx.get('tools')
+      try { return (tools?.getAll?.() ?? []).map(t => t.name) } catch {}
+      try { return [...(tools?.visible?.()?.keys?.() ?? [])] } catch {}
+      try { return [...(tools?.names?.()?.known ?? [])] } catch {}
+    } catch {}
+    return []
+  }
   const toolsByBundle = () => {
     const out = new Map()
     let names = []
-    try { names = ctx.get('tools')?.schemas?.().map(s => s.name) ?? [] } catch {}
+    try { names = toolNames() } catch {}
     for (const n of names) {
       const b = bundleOfTool(n)
       if (b !== undefined) out.set(b, [...out.get(b) ?? [], n])
@@ -243,8 +253,9 @@ export function apply(ctx) {
       const nmDir = join(p.profile, 'node_modules')
       const thirdParty = selected.filter(isThirdParty)
       for (const sk of await ctx.get('skills')?.list({}) ?? []) {
-        const m = typeof sk.path === 'string' ? new RegExp(`^${nmDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/((?:@[^/]+/)?[^/]+)/`).exec(sk.path) : null
-        if (m === null) continue
+        const skPath0 = typeof sk.path === 'string' ? sk.path : typeof sk.resourceBase?.path === 'string' ? sk.resourceBase.path : ''
+        const skPath = realOr(skPath0)
+        const m = skPath.startsWith(realOr(nmDir) + '/') ? /^((?:@[^/]+\/)?[^/]+)\//.exec(skPath.slice(realOr(nmDir).length + 1)) : null
         const owners = thirdParty.includes(m[1]) ? [m[1]] : bundlesOwning(m[1], thirdParty, nmDir)
         if (owners.length === 1) skills.set(owners[0], [...skills.get(owners[0]) ?? [], sk.name])
       }
@@ -474,8 +485,9 @@ export function apply(ctx) {
   const mcp = async () => mcpApi ??= (await import('./mcp.js')).createMcp({ paths: p, registries: plan })
   const skillError = error => error?.code ? userError(error.code, error.params) : userError('unknown', { reason: firstLine(error) })
 
+  let startupReady = Promise.resolve()
   const methods = new Map(Object.entries({
-    'android/ext/list': () => list(),
+    'android/ext/list': async () => { await startupReady; return list() },
     'android/ext/resolve': async params => {
       const r = await resolveInput(need(params, 'input'))
       return r.error ? { error: r.error } : { spec: r.source.spec, kind: r.source.kind, display: r.source.display, updatable: r.source.updatable, ...r.source.repo ? { repo: r.source.repo } : {}, ...r.source.note ? { note: r.source.note } : {} }
@@ -757,8 +769,8 @@ export function apply(ctx) {
       let listed = []
       try { listed = await registry?.list({}) ?? [] } catch {}
       const items = listed.map(s => {
-        const path = s.path ?? ''
-        const imported = path.startsWith(p.skills + '/')
+        const path = s.path ?? (typeof s.resourceBase?.path === 'string' ? s.resourceBase.path : '')
+        const imported = path.startsWith(p.skills + '/') || (path !== '' && realOr(path).startsWith(realOr(p.skills) + '/'))
         let scripts = []
         try { if (imported) scripts = skillScripts(join(p.skills, s.name)) } catch {}
         return { name: s.name, description: localizedString(s.description), scripts, source: imported ? 'imported' : path.includes('/node_modules/') ? 'plugin' : path.includes('/.agents/skills/') ? 'agents' : s.source ?? s.provider ?? 'builtin', enabled: true, removable: imported, ...path ? { path } : {} }
@@ -776,7 +788,7 @@ export function apply(ctx) {
     'android/ext/mcp/remove': params => exclusive(async () => (await mcp()).remove(need(params, 'package'))),
     'android/ext/mcp/status': async () => {
       let names = []
-      try { names = ctx.get('tools')?.schemas?.().map(s => s.name) ?? [] } catch {}
+      try { names = toolNames() } catch {}
       const servers = []
       for (const entry of entries().filter(e => e.options?.name === '@deepseek-ai/dsh-mcp-client')) {
         const serverName = entry.options.config?.serverName ?? entry.options.id
@@ -803,7 +815,7 @@ export function apply(ctx) {
   try { if (existsSync(join(p.profile, 'package.json'))) preparePnpmProject(p.profile, p) } catch {}
 
   // After the tree is up: ownership table, deferred removals, notices for the app.
-  void (async () => {
+  startupReady = (async () => {
     try { await ctx.loader.await?.() } catch {}
     await computeRowOwners().catch(() => {})
     try { ctx.emit('tools/change') } catch {}
@@ -823,5 +835,5 @@ export function apply(ctx) {
     state.activated = []
     save()
     for (const n of state.notices ?? []) NOTIFY(ctx, 'android.ext.notice', n)
-  })()
+  })().catch(error => log('warn', `startup bookkeeping failed: ${error?.message ?? error}`))
 }

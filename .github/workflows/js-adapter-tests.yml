@@ -1,9 +1,8 @@
 name: js-adapter-tests
 
-# The provider adapter is the only place that talks to a model, and until this workflow existed CI
-# never executed a line of it: js/test/*.test.mjs carries the tests for patches 14, 16, 17, 18, 22 and
-# 23, and nothing ran them, so a green "Android build" said nothing about the wire, the stream parse
-# or the error classification. This runs them against the engine tree the app actually ships.
+# The provider adapter is the only place that talks to a model, and js/test/*.test.mjs carries the tests
+# for patches 14, 16, 17, 18, 22, 23 and 24 plus the SDK request, per-session model, long-task and steer
+# contracts. This runs them against the engine tree the app actually ships.
 on:
   workflow_run:
     workflows: ["Android build"]
@@ -38,7 +37,7 @@ jobs:
       - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: "24.22.1"
+          node-version: "24.22.3"
 
       # Same script and env as the release build, so these tests see exactly what the app packages.
       - name: Build the engine tree (npm ci + every patch)
@@ -56,7 +55,11 @@ jobs:
             js/test/provider-protocol.test.mjs \
             js/test/provider-headers.test.mjs \
             js/test/gateway-replay.test.mjs \
-            js/test/provider-region-block.test.mjs
+            js/test/provider-region-block.test.mjs \
+            js/test/sdk-requests.test.mjs \
+            js/test/session-model-engine.test.mjs \
+            js/test/long-task.test.mjs \
+            js/test/steer.test.mjs
 
       # A green release build proves the APK unpacked; it never proved the engine inside it came from
       # the commit being built — a cached assets task ships the previous engine and stays green.

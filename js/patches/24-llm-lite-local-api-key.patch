@@ -1,0 +1,40 @@
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -1,4 +1,4 @@
+-import { CONTEXT_WINDOW_EXCEEDED_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, assertUsableApiKey, attributionHeaders, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, requiredImageOffload, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
++import { CONTEXT_WINDOW_EXCEEDED_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, attributionHeaders, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, requiredImageOffload, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+ import { launchEnvironmentOf } from "@deepseek-ai/dsh-launch-environment";
+ import { deepEqualJson, isJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { MAX_TIMER_DELAY_MS, idleWatchdog, timeoutOf } from "@deepseek-ai/dsh-timeout";
+@@ -8,6 +8,31 @@
+ import { createHash, randomUUID } from "node:crypto";
+ import z from "@deepseek-ai/schemastery";
+ import { EventSourceParserStream, ParseError } from "eventsource-parser/stream";
++
++// DSH-Android (js patch 24): dsh 0.3.0 no longer exports assertUsableApiKey from @deepseek-ai/dsh-llm.
++// The same rule lives here (copied from @snnh/dsh-llm-service-lite 0.5.0 / api-key.js): a key must be
++// non-empty printable ASCII with no spaces, trimmed silently; the diagnostic never echoes the key.
++const LEGAL_API_KEY = /^[\x21-\x7E]+$/u;
++function normalizeApiKey(raw) {
++	const value = raw.trim();
++	if (value.length === 0) return {
++		ok: false,
++		reason: "empty"
++	};
++	if (!LEGAL_API_KEY.test(value)) return {
++		ok: false,
++		reason: "illegalCharacters"
++	};
++	return {
++		ok: true,
++		value
++	};
++}
++function assertUsableApiKey(raw, pkg, ref) {
++	const checked = normalizeApiKey(raw);
++	if (checked.ok) return checked.value;
++	throw new LlmError(checked.reason === "empty" ? `${pkg}: the API key resolved from ${ref} is blank; set ${ref} to the raw key or export it in the launching environment` : `${pkg}: the API key resolved from ${ref} contains characters no HTTP header can carry; set ${ref} to the raw key alone`, "INVALID_CREDENTIAL");
++}
+ /** Long-edge ceiling for one request image; a larger source is scaled down, never up. */
+ const IMAGE_MAX_DIMENSION = 4096;
+ /**

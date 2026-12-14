@@ -127,19 +127,53 @@
 
 # ── rows dsh-base leaves to the Web presets ─────────────────────────────────
 # Current date/time/zone on each request (relative tasks: "alarm tomorrow 7:00", "SMS from the
-# last hour", rule_create epochs). The zone is the process zone: the app sets TZ /
-# DSH_ANDROID_TZ (android-env applies it); SDK prompts carry it as clientTimeZone (patch 11).
-- insert:
-    - id: time-context
-      name: '@deepseek-ai/dsh-time-context'
-      config:
-        refreshIntervalMs: 600000
-    # Structured clarifying questions (ask_user_question → user-question/ask, patch 08); the app
-    # shows tap-to-choose cards. Unattended runs get automatic "nobody is available" answers
-    # from plugin-guard.
-    - id: tool-ask-user
-      name: '@deepseek-ai/dsh-tool-ask-user'
+# last hour", rule_create epochs). dsh-sdk-app mounts the row; the zone is the process zone:
+# the app sets TZ / DSH_ANDROID_TZ (android-env applies it); SDK prompts sample it natively.
+# tool-ask-user (ask_user_question → user-question/ask) is mounted by dsh-sdk-app too; the app
+# shows tap-to-choose cards. Unattended runs get automatic "nobody is available" answers from plugin-guard.
+- id: time-context
+  config:
+    refreshIntervalMs: 600000
 
+# ── rows dsh-sdk-app / dsh-base mount that a phone does not need ──────────────
+- id: tool-plugin-manager
+  disabled: true
+- id: office-kit
+  disabled: true
+- id: tool-document
+  disabled: true
+- id: skill-office
+  disabled: true
+- id: workspace-dependencies
+  disabled: true
+- id: connection
+  disabled: true
+- id: file-upload
+  disabled: true
+- id: workspace
+  disabled: true
+- id: file-reference-local
+  disabled: true
+- id: present
+  disabled: true
+- id: deliverable-file-references
+  disabled: true
+- id: schedule
+  disabled: true
+- id: tool-schedule
+  disabled: true
+- id: action-cards
+  disabled: true
+- id: creation-recommendations
+  disabled: true
+- id: plugin-recommendations
+  disabled: true
+- id: cordis-host-runner
+  disabled: true
+- id: tool-cordis
+  disabled: true
+- id: mcp-resources
+  disabled: true
 # ── third-party model providers ─────────────────────────────────────────────
 # @snnh/dsh-llm-service-lite (vendored, MIT): OpenAI-compatible endpoints with no vendor SDK.
 # Dormant (no route) until the app writes this row's `config.providers` into the user layer

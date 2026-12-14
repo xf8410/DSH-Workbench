@@ -43,7 +43,7 @@ Environment (set with `Os.setenv` before start):
 | `DSH_ANDROID_HDR_<ID>_<HEADER>` | one per secret extra request header of an enabled provider (same mangling over `<route id>_<header name>`); stored and passed like the key. Named by the provider's `headerEnv` (§1.1) |
 | `DSH_ANDROID_PACKAGE` | the app's package name (the sign-in completion page's `intent:` link) |
 | `DSH_ANDROID_LOCALE` | e.g. `zh-CN` (system prompt language hint) |
-| `TZ`, `DSH_ANDROID_TZ` | the device's IANA zone (`TimeZone.getDefault().id`, e.g. `Asia/Shanghai`). Node's ICU finds no zone on Android otherwise (UTC). `android-env.cjs` assigns `process.env.TZ` from `DSH_ANDROID_TZ` when the resolved zone differs, which resets ICU; drives the time context (patch 11), budget day rollover and log times. A zone change needs an engine restart. |
+| `TZ`, `DSH_ANDROID_TZ` | the device's IANA zone (`TimeZone.getDefault().id`, e.g. `Asia/Shanghai`). Node's ICU finds no zone on Android otherwise (UTC). `android-env.cjs` assigns `process.env.TZ` from `DSH_ANDROID_TZ` when the resolved zone differs, which resets ICU; drives the time context (dsh 0.3.0's SDK server samples the process TZ), budget day rollover and log times. A zone change needs an engine restart. |
 | `NODE_EXTRA_CA_CERTS` | `<filesDir>/certs/android-ca.pem`: `AndroidCAStore` (system minus user-disabled, plus user-installed CAs), re-exported when its digest changes |
 | `NODE_COMPILE_CACHE` | `<cacheDir>/node-compile-cache` (V8 code cache) |
 | `NODE_OPTIONS` | `--max-old-space-size=768`; composed only in `EngineRuntimeEnv` (app options + runtime options, de-duplicated) |
@@ -153,8 +153,8 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
   enabled third-party models and stores the answer; the composer's 推理强度 section lists exactly these levels plus
   默认 (none when `efforts` is empty or the engine has not answered yet).
 - `session/prompt`, `session/resume`, `shutdown`. There is no per-session cancel: stopping a run stops the engine.
-  `session/prompt` also accepts an optional `clientTimeZone` (IANA); the app does not send it, so the engine uses its
-  process `TZ` (patch 11). Each request carries a
+  `session/prompt` accepts an optional `timeZone` (IANA) natively in dsh 0.3.0; the app does not send it, so the
+  server samples the process `TZ`. Each request carries a
   `dsh-time-context` reading (date, time, zone, elapsed time) so relative requests ("tomorrow 7:00") resolve.
   `session/prompt` takes an optional `mode: 'followup' | 'steer'` (patch 21; default `followup`, dsh's own: a new turn
   after the running one). **插话发送 / 立即发送 send `mode: 'steer'` while the session runs**: dsh's `Agent.steer` puts
@@ -204,7 +204,7 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
 - Unattended (`auto_…`) sessions: the model gets a runtime-context note (nobody is watching, only the rule's tools run,
   unlock-waiting tools listed from metadata, finish with a notification-sized result); `user-question/ask` is never sent
   for them — plugin-guard answers "nobody is available" itself. No engine-side auto-allow of writes there.
-- dsh 0.2.1-rc.5's SDK server (the 0.2.1 release line) lacks SDK approval/question requests; `js/patches/08` backports them from the upstream development line (drop once a bundled dsh ships them).
+- dsh 0.3.0's SDK server ships `approval/request` and `user-question/ask` itself; the 0.2.1-era backport (patch 08) is dropped.
 
 ### 2.4 Account (DeepSeek login) — `@dsh-android/plugin-account`, patch 10
 

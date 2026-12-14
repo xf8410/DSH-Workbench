@@ -14,7 +14,7 @@ export function startEngine({ engineDir, home, env = {}, args = [] }) {
     cwd: join(home, 'home'),
     env: {
       PATH: process.env.PATH, LANG: 'C.UTF-8', DSH_HOME: join(home, 'dsh'), HOME: join(home, 'home'), TMPDIR: join(home, 'tmp'),
-      SHELL: '/bin/sh', DSH_TELEMETRY_DISABLED: '1', DEEPSEEK_API_KEY: 'sk-test', DSH_ANDROID_LOCALE: 'en-US',
+      SHELL: '/bin/sh', DSH_NODE_BIN: process.env.DSH_NODE_BIN ?? process.execPath, DSH_TELEMETRY_DISABLED: '1', DEEPSEEK_API_KEY: 'sk-test', DSH_ANDROID_LOCALE: 'en-US',
       DSH_ANDROID_CACHE_DIR: join(home, 'cache'), ...env,
     },
     stdio: ['pipe', 'pipe', 'pipe'],

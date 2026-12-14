@@ -1,11 +1,12 @@
 --- a/@deepseek-ai/dsh-attachment-local/lib/index.js
 +++ b/@deepseek-ai/dsh-attachment-local/lib/index.js
-@@ -4,8 +4,38 @@
+@@ -4,9 +4,38 @@
  import { dshCachePath, resolveDshHome } from "@deepseek-ai/dsh-home-paths";
  import { createHash, randomUUID } from "node:crypto";
  import { constants, createReadStream } from "node:fs";
 -import { chmod, link, mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 +import { chmod, mkdir, open, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
+ import { brandString } from "@deepseek-ai/dsh-brand";
 +import { constants as __dshFsConstants } from "node:fs";
 +import { copyFile as __dshCopyFile, link as __dshNodeLink, lstat as __dshLstat, rename as __dshRename, rm as __dshRm } from "node:fs/promises";
  import { createLazyRequire } from "@deepseek-ai/dsh-lazy-require";
@@ -36,7 +37,6 @@
 +		await __dshRm(temporary, { force: true }).catch(() => {});
 +	}
 +}
-+
  //#region lib/types/compression-limiter.js
  /** Instance-owned concurrency bound for native image transformations. */
  /**
@@ -53,10 +53,10 @@
  import { basename, dirname, isAbsolute, join, parse, resolve, toNamespacedPath } from "node:path";
  import { performance } from "node:perf_hooks";
  import { scheduler } from "node:timers/promises";
-@@ -19,6 +21,34 @@
- import { Worker } from "node:worker_threads";
+@@ -22,6 +24,34 @@
  import { currentSessionMessageProjections } from "@deepseek-ai/dsh-session-format-catalog/message-projections";
  import { Readable, pipeline } from "node:stream";
+ import { validateSessionLog } from "@deepseek-ai/dsh-session-store";
 +
 +// DSH-Android: hard links fail with EACCES/EPERM in Android app storage
 +// (SELinux). Fall back to an exclusive copy + rename that keeps link()'s
