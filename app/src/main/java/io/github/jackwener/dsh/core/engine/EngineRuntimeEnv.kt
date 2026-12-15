@@ -30,8 +30,12 @@ import java.security.cert.X509Certificate
 object EngineRuntimeEnv {
     private const val TAG = "EngineRuntimeEnv"
 
-    /** argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02). */
-    val NODE_ARGV = listOf("--expose-internals")
+    /**
+     * argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02).
+     * --max-old-space-size: Node on Android defaults to ~768MB old space (`Reached heap limit` on long
+     * sessions / many plugins); 1536MB keeps the engine alive on 12GB+ devices without touching child processes.
+     */
+    val NODE_ARGV = listOf("--expose-internals", "--max-old-space-size=1536")
 
     /** Preload that restores env-driven Node behaviour Android's AT_SECURE disables (see the file's header). */
     const val PRELOAD = "node_modules/@dsh-android/bundle-android/android-env.cjs"
