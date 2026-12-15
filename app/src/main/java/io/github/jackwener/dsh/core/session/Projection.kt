@@ -473,7 +473,7 @@ object Projector {
                 } else if (e.type == "tool/result" && !e.isReplacement()) {
                     val msg = d.o("message") ?: continue
                     val id = msg.s("toolCallId") ?: continue
-                    childCalls[id] = childCalls[id]?.copy(end = e.time, output = textOf(msg["content"]),
+                    childCalls[id] = childCalls[id]?.copy(end = e.time, output = capProjectedText(textOf(msg["content"])),
                         status = if (msg.b("isError") == true) RecordStatus.Failed else RecordStatus.Ok, resultRaw = d) ?: continue
                 }
             }
