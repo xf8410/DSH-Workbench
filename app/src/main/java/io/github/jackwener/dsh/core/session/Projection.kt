@@ -34,6 +34,16 @@ private fun countOf(content: JsonElement?, type: String) = (content as? JsonArra
 
 fun parseArgs(arguments: String?): JsonObject? = arguments?.let { runCatching { RpcJson.parseToJsonElement(it) as? JsonObject }.getOrNull() }
 
+/**
+ * Projection-only cap. The session log keeps the full tool output on disk; the phone UI only
+ * needs a bounded preview, and a handful of 10MB+ tool results was enough to OOM the 512MB Java
+ * heap while rebuilding a long conversation (Projector.conversation).
+ */
+private const val MAX_PROJECTED_TEXT = 64 * 1024
+internal fun capProjectedText(text: String): String =
+    if (text.length <= MAX_PROJECTED_TEXT) text
+    else text.substring(0, MAX_PROJECTED_TEXT) + "\n…[已截断 " + (text.length - MAX_PROJECTED_TEXT) + " 字符]"
+
 // ---- token usage --------------------------------------------------------------------------------
 
 /**
