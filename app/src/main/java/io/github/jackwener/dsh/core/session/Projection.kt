@@ -442,7 +442,7 @@ object Projector {
                     val idx = toolIndex[callId] ?: continue
                     val failed = msg.b("isError") == true || d.o("error") != null
                     t.records[idx] = t.records[idx].copy(end = e.time, status = if (failed) RecordStatus.Failed else RecordStatus.Ok,
-                        output = textOf(msg["content"]).ifBlank { d.o("error")?.s("reason") ?: "" }, resultRaw = d)
+                        output = capProjectedText(textOf(msg["content"]).ifBlank { d.o("error")?.s("reason") ?: "" }), resultRaw = d)
                 }
                 "compaction/start" -> cur().records += TrajRecord("m${d.s("compactionId") ?: e.seq}", RecordKind.Compaction, e.seq, "", e.time, null, null,
                     RecordStatus.Pending, null, null, null, null, d)
