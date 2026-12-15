@@ -302,7 +302,7 @@ object Projector {
                 "tool/call" -> {
                     val t = current(e.time, e.seq)
                     val callId = d.s("callId") ?: "c${e.seq}"
-                    val args = d.s("arguments") ?: ""
+                    val args = capProjectedText(d.s("arguments") ?: "")
                     t.blocks += Block.Tool("k$callId", callId, d.s("name") ?: "?", args, parseArgs(args), ToolState.Running, null, null, null, e.time, null)
                 }
                 "tool/result" -> {
