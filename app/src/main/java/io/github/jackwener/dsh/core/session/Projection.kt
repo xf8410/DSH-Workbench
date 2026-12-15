@@ -314,7 +314,7 @@ object Projector {
                     val isError = msg.b("isError") == true || err != null
                     val code = err?.s("code") ?: ""
                     val rejected = listOf("REJECT", "DENIED", "NOT_AUTHORIZED").any { code.contains(it, ignoreCase = true) }
-                    val text = textOf(msg["content"])
+                    val text = capProjectedText(textOf(msg["content"]))
                     t.blocks.replaceAll { b ->
                         if (b is Block.Tool && b.callId == callId) b.copy(
                             state = when { rejected -> ToolState.Rejected; isError -> ToolState.Error; else -> ToolState.Done },
