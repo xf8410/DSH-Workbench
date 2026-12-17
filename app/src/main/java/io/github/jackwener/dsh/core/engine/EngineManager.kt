@@ -538,7 +538,9 @@ class EngineManager @Inject constructor(
         // DSH_ANDROID_TZ lets the bundle's preload re-apply it where AT_SECURE makes Node drop TZ.
         putString("TZ", startedTz)
         putString("DSH_ANDROID_TZ", startedTz)
-        putString("NODE_OPTIONS", "--max-old-space-size=768")
+        // Inherited by child Node processes; EngineRuntimeEnv appends the larger engine heap flag
+        // after this option in argv because Node honours the last --max-old-space-size.
+        putString("NODE_OPTIONS", EngineRuntimeEnv.CHILD_HEAP_OPTION)
         putString("DSH_TELEMETRY_DISABLED", "1")
         putString("NARB_DISABLE_NATIVE_CACHE", "1")
         io.github.jackwener.dsh.core.extensions.SafeModeRequest.take(context, restarts.open)?.let { putString(io.github.jackwener.dsh.core.extensions.SafeModeRequest.ENV, it) }

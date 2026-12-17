@@ -38,7 +38,7 @@ data class UpdateManifest(
 
     companion object {
         const val FORMAT = 1L
-        private const val REPO = "jackwener/DSH-Android"
+        private const val REPO = "xf8410/DSH-Workbench"
 
         /**
          * Where `update.json` is fetched from, in order (first valid one wins, the next starts a few
@@ -59,25 +59,28 @@ data class UpdateManifest(
         private val HEX64 = Regex("^[0-9a-f]{64}$")
         private val json = Json { ignoreUnknownKeys = true }
 
-        /** Parses and validates; [packageName]: when the manifest names a package it must be this one. */
+        /**
+         * Parses and validates; [packageName]: when the manifest names a package, the main `apk`
+         * must be for it or a `variants[packageName]` entry must provide its APK (main + dual builds).
+         */
         fun parse(text: String, packageName: String? = null): UpdateManifest {
             val root = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: throw Invalid("$", "not a JSON object")
             if (root.long("format") != FORMAT) throw Invalid("$.format", "must be $FORMAT")
-            root.str("packageName")?.let { if (packageName != null && it != packageName) throw Invalid("$.packageName", "is $it, not $packageName") }
             val code = root.long("versionCode")?.takeIf { it > 0 } ?: throw Invalid("$.versionCode", "must be a positive integer")
             val name = root.str("versionName")?.takeIf { it.isNotBlank() } ?: throw Invalid("$.versionName", "required")
             val minSdk = root.long("minSdk")?.takeIf { it in 1..1000 }?.toInt() ?: throw Invalid("$.minSdk", "must be an API level")
-            val apk = root["apk"] as? JsonObject ?: throw Invalid("$.apk", "must be an object")
-            val size = apk.long("size")?.takeIf { it > 0 } ?: throw Invalid("$.apk.size", "must be a positive integer")
-            val sha = hex64(apk.str("sha256"), "$.apk.sha256")
-            val urls = (apk["urls"] as? JsonArray)?.mapIndexed { i, u ->
-                val s = (u as? JsonPrimitive)?.takeIf { it.isString }?.content
-                val uri = s?.let { runCatching { URI(it) }.getOrNull() }
-                if (uri?.scheme != "https" || uri.host.isNullOrEmpty() || uri.userInfo != null) throw Invalid("$.apk.urls[$i]", "must be an https URL")
-                s
-            } ?: throw Invalid("$.apk.urls", "must be an array")
-            if (urls.isEmpty()) throw Invalid("$.apk.urls", "must not be empty")
-            val apkName = apk.str("name")?.takeIf { it.isNotBlank() } ?: "DSH-Android-$name.apk"
+            val mainApk = parseApk(root["apk"] as? JsonObject ?: throw Invalid("$.apk", "must be an object"), "$.apk", name)
+            val manifestPkg = root.str("packageName")
+            val apk = when {
+                packageName == null || manifestPkg == null || manifestPkg == packageName -> mainApk
+                else -> {
+                    val variants = root["variants"]
+                    if (variants != null && variants !is JsonObject) throw Invalid("$.variants", "must be an object")
+                    val variant = (variants as? JsonObject)?.get(packageName) as? JsonObject
+                        ?: throw Invalid("$.packageName", "is $manifestPkg, not $packageName")
+                    parseApk(variant, "$.variants.$packageName", name)
+                }
+            }
             val signer = hex64(root.str("signerSha256"), "$.signerSha256")
             val notes = when (val n = root["notes"]) {
                 null -> emptyMap()
@@ -85,7 +88,21 @@ data class UpdateManifest(
                 is JsonObject -> n.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
                 else -> throw Invalid("$.notes", "must be an object of texts")
             }
-            return UpdateManifest(code, name, minSdk, Apk(apkName, size, sha, urls), signer, notes, root.str("publishedAt"), text)
+            return UpdateManifest(code, name, minSdk, apk, signer, notes, root.str("publishedAt"), text)
+        }
+
+        private fun parseApk(apk: JsonObject, path: String, versionName: String): Apk {
+            val size = apk.long("size")?.takeIf { it > 0 } ?: throw Invalid("$path.size", "must be a positive integer")
+            val sha = hex64(apk.str("sha256"), "$path.sha256")
+            val urls = (apk["urls"] as? JsonArray)?.mapIndexed { i, u ->
+                val s = (u as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val uri = s?.let { runCatching { URI(it) }.getOrNull() }
+                if (uri?.scheme != "https" || uri.host.isNullOrEmpty() || uri.userInfo != null) throw Invalid("$path.urls[$i]", "must be an https URL")
+                s
+            } ?: throw Invalid("$path.urls", "must be an array")
+            if (urls.isEmpty()) throw Invalid("$path.urls", "must not be empty")
+            val apkName = apk.str("name")?.takeIf { it.isNotBlank() } ?: "DSH-Workbench-$versionName-arm64.apk"
+            return Apk(apkName, size, sha, urls)
         }
 
         /** 64 hex digits; colons (keytool / apksigner style) and case are normalized away. */

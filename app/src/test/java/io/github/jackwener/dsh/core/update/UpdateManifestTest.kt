@@ -82,16 +82,30 @@ class UpdateManifestTest {
     @Test fun committedManifestIsValid() {
         val f = File("../update/latest.json")
         assertTrue("run from the app module: ${f.absolutePath}", f.isFile)
-        val m = UpdateManifest.parse(f.readText(), "io.github.jackwener.dsh")
-        assertEquals(signer, m.signerSha256)
-        assertTrue(m.apk.urls.first().startsWith("https://github.com/jackwener/DSH-Android/releases/download/v${m.versionName}/"))
+        val m = UpdateManifest.parse(f.readText(), "io.github.jackwener.dsh.wb")
+        assertEquals("e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae", m.signerSha256)
+        assertTrue(m.apk.urls.first().startsWith("https://github.com/xf8410/DSH-Workbench/releases/download/v${m.versionName}/"))
         assertTrue(m.notes.keys.containsAll(listOf("zh", "en")))
+        val dual = UpdateManifest.parse(f.readText(), "io.github.jackwener.dsh.dual")
+        assertTrue(dual.apk.name.contains("dual"))
+        assertTrue(dual.apk.sha256 != m.apk.sha256)
+    }
+
+    @Test fun variantsSelectTheApkForThisPackage() {
+        val dualSha = "bb1b6d28eeed618be26a6dd35c247f4be8378dfbc5ba5f56f1454f0faf0b796a"
+        val text = manifest(extra = ""","variants":{"io.github.jackwener.dsh.dual":{"name":"d.apk","size":200,"sha256":"$dualSha","urls":["https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.0/d.apk"]}}""")
+        val dual = UpdateManifest.parse(text, "io.github.jackwener.dsh.dual")
+        assertEquals(dualSha, dual.apk.sha256)
+        assertEquals(200L, dual.apk.size)
+        assertEquals("d.apk", dual.apk.name)
+        assertEquals(sha, UpdateManifest.parse(text, "io.github.jackwener.dsh").apk.sha256)
+        assertEquals("$.packageName", invalidAt(text, pkg = "io.github.jackwener.dsh.wb"))
     }
 
     @Test fun sourcesStartWithTheReleaseAssetAndAreHttps() {
-        assertEquals("https://github.com/jackwener/DSH-Android/releases/latest/download/update.json", UpdateManifest.SOURCES.first())
+        assertEquals("https://github.com/xf8410/DSH-Workbench/releases/latest/download/update.json", UpdateManifest.SOURCES.first())
         assertTrue(UpdateManifest.SOURCES.all { it.startsWith("https://") })
-        assertTrue(UpdateManifest.SOURCES.any { it.startsWith("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/update/latest.json") })
+        assertTrue(UpdateManifest.SOURCES.any { it.startsWith("https://cdn.jsdelivr.net/gh/xf8410/DSH-Workbench@main/update/latest.json") })
     }
 
     @Test fun policyChecksOncePerDay() {

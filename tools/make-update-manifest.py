@@ -27,8 +27,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = "io.github.jackwener.dsh"
-DEFAULT_REPO = "jackwener/DSH-Android"
+PACKAGE_BASE = "io.github.jackwener.dsh"
+DEFAULT_REPO = "xf8410/DSH-Workbench"
+
+
+def valid_package(pkg):
+    return pkg == PACKAGE_BASE or pkg.startswith(PACKAGE_BASE + ".")
 
 
 def die(msg):
@@ -120,6 +124,8 @@ def main():
     p.add_argument("--notes-en")
     p.add_argument("--tag", help="release tag (default v<versionName>)")
     p.add_argument("--name", help="release asset name of the APK (default: the file's name)")
+    p.add_argument("--variant-apk", action="append", default=[], type=Path,
+                   help="extra package variant APK (e.g. the dual build); repeatable")
     p.add_argument("--repo", default=DEFAULT_REPO)
     p.add_argument("--url", action="append", default=[], help="extra download URL after the GitHub asset (repeatable)")
     p.add_argument("--published-at", help="ISO 8601 time (default now, UTC)")
@@ -131,11 +137,14 @@ def main():
 
     if not a.apk.is_file():
         die(f"no such APK: {a.apk}")
-    pkg, code, name, min_sdk = badging(find_tool("aapt2", a.aapt2, "AAPT2"), a.apk)
-    if pkg != PACKAGE:
-        die(f"package is {pkg}, not {PACKAGE}")
-    signer = signer_sha256(find_tool("apksigner", a.apksigner, "APKSIGNER"), a.apk)
-    if a.expect_signer and signer != a.expect_signer.replace(":", "").lower():
+    aapt2 = find_tool("aapt2", a.aapt2, "AAPT2")
+    apksigner = find_tool("apksigner", a.apksigner, "APKSIGNER")
+    pkg, code, name, min_sdk = badging(aapt2, a.apk)
+    if not valid_package(pkg):
+        die(f"package is {pkg}, not {PACKAGE_BASE} or a {PACKAGE_BASE}.* variant")
+    signer = signer_sha256(apksigner, a.apk)
+    expected_signer = a.expect_signer.replace(":", "").lower() if a.expect_signer else None
+    if expected_signer and signer != expected_signer:
         die(f"signer {signer} is not the expected {a.expect_signer}")
     asset = a.name or a.apk.name
     tag = a.tag or f"v{name}"
@@ -145,6 +154,28 @@ def main():
             die(f"not an https URL: {u}")
     note_map = {k: v for k, v in (("zh", notes(a.notes_zh)), ("en", notes(a.notes_en))) if v}
     published = a.published_at or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    variants = {}
+    for vpath in a.variant_apk:
+        if not vpath.is_file():
+            die(f"no such variant APK: {vpath}")
+        vpkg, vcode, vname, vmin = badging(aapt2, vpath)
+        if not valid_package(vpkg):
+            die(f"variant package is {vpkg}, not {PACKAGE_BASE}.*")
+        if vpkg == pkg:
+            die(f"variant APK has the same package as the main APK: {vpkg}")
+        if (vcode, vname, vmin) != (code, name, min_sdk):
+            die(f"variant APK {vpkg} is {vname} ({vcode}), minSdk {vmin}; expected {name} ({code}), minSdk {min_sdk}")
+        vsigner = signer_sha256(apksigner, vpath)
+        if vsigner != signer:
+            die(f"variant APK {vpkg} signer {vsigner} differs from the main APK signer {signer}")
+        vasset = vpath.name
+        variants[vpkg] = {
+            "name": vasset,
+            "size": vpath.stat().st_size,
+            "sha256": sha256(vpath),
+            "urls": [f"https://github.com/{a.repo}/releases/download/{tag}/{vasset}"],
+        }
 
     manifest = {
         "format": 1,
@@ -157,6 +188,8 @@ def main():
         "notes": note_map,
         "publishedAt": published,
     }
+    if variants:
+        manifest["variants"] = variants
     text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     if a.output:
         a.output.parent.mkdir(parents=True, exist_ok=True)

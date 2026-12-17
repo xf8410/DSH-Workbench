@@ -1,6 +1,6 @@
 # 发布流程
 
-DSH-Android 只通过 GitHub Releases 分发。App 内更新（`core/update/`）读取每个版本附带的 `update.json`，所以每次发布除了 APK，还要生成并上传这个文件，再把同一份内容提交到仓库的 `update/latest.json`。
+DSH-Workbench 只通过 GitHub Releases 分发。App 内更新（`core/update/`）读取每个版本附带的 `update.json`，所以每次发布除了 APK，还要生成并上传这个文件，再把同一份内容提交到仓库的 `update/latest.json`。
 
 ## 步骤
 
@@ -12,35 +12,36 @@ DSH-Android 只通过 GitHub Releases 分发。App 内更新（`core/update/`）
    ./gradlew assembleRelease -Pdsh.engineOut=<engineOut> \
      -Pdsh.signing.storeFile=<dsh-release.jks> -Pdsh.signing.storePassword=… \
      -Pdsh.signing.keyAlias=dsh-android -Pdsh.signing.keyPassword=…
-   cp app/build/outputs/apk/release/app-release.apk DSH-Android-vX.Y.Z-arm64.apk
+   cp app/build/outputs/apk/release/app-release.apk DSH-Workbench-vX.Y.Z-arm64.apk
    ```
 
 3. **写发布说明**：`notes-zh.md`（GitHub Release 的正文）和 `notes-en.md`（英文界面显示）。末尾的 `APK SHA-256: …` 行可以留着，生成脚本会去掉它。
 4. **生成 update.json**（包名、版本号、minSdk、签名证书 SHA-256、大小和 SHA-256 都从 APK 读出，`--expect-signer` 防止误用调试签名）：
 
    ```bash
-   tools/make-update-manifest.py DSH-Android-vX.Y.Z-arm64.apk \
+   tools/make-update-manifest.py DSH-Workbench-vX.Y.Z-arm64.apk \
+     --variant-apk DSH-Workbench-vX.Y.Z-dual-arm64.apk \
      --notes-zh notes-zh.md --notes-en notes-en.md \
-     --expect-signer 2b37a375ead19476e5d0d9e38920032ea9822e880dcc7540a14e5ab6ac1f4f69 \
+     --expect-signer e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae \
      -o update/latest.json
    ```
 
-   需要 `apksigner` 和 `aapt2`：默认取 Android SDK 里最新的 build-tools，也可以用 `--apksigner` / `--aapt2`（或环境变量 `APKSIGNER` / `AAPT2`）指定；arm64 主机上用 arm64 版的 aapt2。下载地址默认是本次 Release 的 APK 资产（`releases/download/vX.Y.Z/<APK 文件名>`），`--url` 可以在它后面追加镜像地址。
+   需要 `apksigner` 和 `aapt2`：默认取 Android SDK 里最新的 build-tools，也可以用 `--apksigner` / `--aapt2`（或环境变量 `APKSIGNER` / `AAPT2`）指定；arm64 主机上用 arm64 版的 aapt2。下载地址默认是本次 Release 的 APK 资产（`releases/download/vX.Y.Z/<APK 文件名>`），`--url` 可以在它后面追加镜像地址。双开包用 `--variant-apk` 传入，会写入清单的 `variants[包名]`，App 按已安装包名选择对应 APK。
 5. **发布 GitHub Release**（tag `vX.Y.Z`，不要勾选预发布），资产是 APK 和名字必须为 `update.json` 的清单：
 
    ```bash
    cp update/latest.json update.json
-   gh release create vX.Y.Z DSH-Android-vX.Y.Z-arm64.apk update.json -t "vX.Y.Z" -F notes-zh.md
+   gh release create vX.Y.Z DSH-Workbench-vX.Y.Z-arm64.apk update.json -t "vX.Y.Z" -F notes-zh.md
    ```
 
 6. **提交 `update/latest.json`** 到 main 并推送。必须在 Release 公开之后：清单里的下载地址要能访问。
 7. **刷新 jsDelivr 缓存**（`@main` 的文件会被缓存几个小时）：
 
    ```bash
-   curl -s https://purge.jsdelivr.net/gh/jackwener/DSH-Android@main/update/latest.json
+   curl -s https://purge.jsdelivr.net/gh/xf8410/DSH-Workbench@main/update/latest.json
    ```
 
-8. **验证**：`curl -sL https://github.com/jackwener/DSH-Android/releases/latest/download/update.json` 能拿到新清单；在装着上一个版本的手机上，设置 → 关于 → 检查更新，应当提示新版本，下载、校验并安装成功。
+8. **验证**：`curl -sL https://github.com/xf8410/DSH-Workbench/releases/latest/download/update.json` 能拿到新清单；在装着上一个版本的手机上，设置 → 关于 → 检查更新，应当提示新版本，下载、校验并安装成功。
 
 ## 约定
 

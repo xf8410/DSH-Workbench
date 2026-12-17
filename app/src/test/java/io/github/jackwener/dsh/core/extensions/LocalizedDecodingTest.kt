@@ -114,9 +114,17 @@ class LocalizedDecodingTest {
 
     @Test fun `engine node options lengthen the happy-eyeballs attempt timeout`() {
         assertEquals("--max-old-space-size=768 --network-family-autoselection-attempt-timeout=1500",
-            EngineRuntimeEnv.mergeNodeOptions("--max-old-space-size=768", EngineRuntimeEnv.RUNTIME_NODE_OPTIONS))
+            EngineRuntimeEnv.mergeNodeOptions(EngineRuntimeEnv.CHILD_HEAP_OPTION, EngineRuntimeEnv.RUNTIME_NODE_OPTIONS))
         assertEquals("--network-family-autoselection-attempt-timeout=1500",
             EngineRuntimeEnv.mergeNodeOptions("--network-family-autoselection-attempt-timeout=250", EngineRuntimeEnv.RUNTIME_NODE_OPTIONS))
+    }
+
+    @Test fun `engine heap flag comes after inherited child heap cap`() {
+        val merged = EngineRuntimeEnv.mergeNodeOptions(EngineRuntimeEnv.CHILD_HEAP_OPTION, EngineRuntimeEnv.RUNTIME_NODE_OPTIONS)
+            .split(' ').filter { it.isNotBlank() }
+        val argv = EngineRuntimeEnv.composeNodeArgv(merged, emptyList())
+        assertEquals(EngineRuntimeEnv.ENGINE_HEAP_OPTION, argv.last { it.startsWith("--max-old-space-size=") })
+        assertTrue(argv.indexOf(EngineRuntimeEnv.ENGINE_HEAP_OPTION) > argv.indexOf(EngineRuntimeEnv.CHILD_HEAP_OPTION))
     }
 
     @Test fun `diagnostics export redacts the log tail like the report`() {

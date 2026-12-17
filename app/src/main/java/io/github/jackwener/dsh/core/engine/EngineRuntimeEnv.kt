@@ -31,11 +31,18 @@ object EngineRuntimeEnv {
     private const val TAG = "EngineRuntimeEnv"
 
     /**
-     * argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02).
-     * --max-old-space-size: Node on Android defaults to ~768MB old space (`Reached heap limit` on long
-     * sessions / many plugins); 1536MB keeps the engine alive on 12GB+ devices without touching child processes.
+     * Child-process heap cap inherited through NODE_OPTIONS (pnpm / MCP / other node children).
+     * The engine itself must use [ENGINE_HEAP_OPTION]: Node takes the *last* repeated
+     * `--max-old-space-size`, so appending the engine flag after the inherited options avoids
+     * silently clamping the engine back to 768 MB (which caused startup OOM with many tools).
      */
-    val NODE_ARGV = listOf("--expose-internals", "--max-old-space-size=1536")
+    const val CHILD_HEAP_OPTION = "--max-old-space-size=768"
+
+    /** Engine heap cap: Node on Android defaults to ~768MB old space (`Reached heap limit` on long sessions / many plugins). */
+    const val ENGINE_HEAP_OPTION = "--max-old-space-size=1536"
+
+    /** argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02). */
+    val NODE_ARGV = listOf("--expose-internals")
 
     /** Preload that restores env-driven Node behaviour Android's AT_SECURE disables (see the file's header). */
     const val PRELOAD = "node_modules/@dsh-android/bundle-android/android-env.cjs"
@@ -48,8 +55,12 @@ object EngineRuntimeEnv {
     fun nodeArgv(engineDir: File, env: Bundle): List<String> {
         val options = mergeNodeOptions(env.getString("NODE_OPTIONS"), RUNTIME_NODE_OPTIONS).split(' ').filter { it.isNotBlank() }
         val preload = File(engineDir, PRELOAD).takeIf { it.exists() }?.let { listOf("--require", it.path) } ?: emptyList()
-        return NODE_ARGV + options + (if (proxyApplied) listOf("--use-env-proxy") else emptyList()) + preload
+        return composeNodeArgv(options, (if (proxyApplied) listOf("--use-env-proxy") else emptyList()) + preload)
     }
+
+    /** Pure argv composition shared by [nodeArgv] and unit tests; the engine heap flag must come last. */
+    internal fun composeNodeArgv(options: List<String>, tail: List<String>): List<String> =
+        NODE_ARGV + options + listOf(ENGINE_HEAP_OPTION) + tail
 
     /** [apply] exported a proxy; read by [nodeArgv] in the same (engine) process. */
     @Volatile private var proxyApplied = false
