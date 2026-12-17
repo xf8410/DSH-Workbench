@@ -30,7 +30,7 @@ export const name = 'android-mode'
 export const inject = ['tools']
 
 /** Built-in engine tool categories (app `EngineTool` ids) → membership test on a tool name. */
-const SHELL = new Set(['bash', 'pwsh'])
+const SHELL = new Set(['bash', 'pwsh', 'opencode'])
 const FILES_READ = new Set(['read', 'read_image', 'glob', 'grep'])
 const FILES_WRITE = new Set(['write', 'edit'])
 const WEB = new Set(['web_search', 'web_fetch'])
