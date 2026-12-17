@@ -53,6 +53,13 @@
     - id: android-memory
       name: '@dsh-android/plugin-memory'
 
+    # 内置 OpenCode（native/opencode.sh 打进 jniLibs）：`opencode` 运行任务，
+    # `opencode_status` 只读检查运行时；`opencode` 属于改动类工具，走 android-guard 审批。
+    - id: android-opencode
+      name: '@dsh-android/plugin-opencode'
+      config:
+        timeoutMs: 900000
+
 # rc.5's official DeepSeek routes follow the account's `/models` listing and wait up to
 # 5 s for it on the first connect: a network round trip on every cold start. Wait 1 ms:
 # the first connect uses the built-in catalog, the listing loads in the background and
@@ -197,7 +204,7 @@
         # Built-ins that mutate state outside the device bridge and therefore ask
         # for approval (no OS sandbox on Android) — except read-only shell commands and
         # write/edit inside HOME/TMPDIR, which plugin-guard allows directly.
-        askTools: [bash, write, edit]
+        askTools: [bash, write, edit, opencode]
 
     # Session modes (ENGINE-CONTRACT §2.5): the app sends each conversation's mode with
     # android/session/mode; the plugin hides the tools the mode leaves out (per agent,
