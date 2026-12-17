@@ -59,7 +59,8 @@ jobs:
             js/test/sdk-requests.test.mjs \
             js/test/session-model-engine.test.mjs \
             js/test/long-task.test.mjs \
-            js/test/steer.test.mjs
+            js/test/steer.test.mjs \
+            js/test/opencode.test.mjs
 
       # A green release build proves the APK unpacked; it never proved the engine inside it came from
       # the commit being built — a cached assets task ships the previous engine and stays green.
