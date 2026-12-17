@@ -44,7 +44,7 @@ cp "$JS_DIR/engine/package.json" "$JS_DIR/engine/package-lock.json" "$STAGE/"
 # js/packages/<dir> → node_modules/<package name>: our @dsh-android packages plus the vendored
 # third-party LLM adapter @snnh/dsh-llm-service-lite (MIT; see its package.json "//vendored").
 log "adding @dsh-android packages + vendored @snnh/dsh-llm-service-lite"
-OUR_PKGS=(bundle-android plugin-device plugin-guard plugin-mode plugin-account plugin-extensions plugin-memory plugin-tokentracker llm-service-lite)
+OUR_PKGS=(bundle-android plugin-device plugin-guard plugin-mode plugin-account plugin-extensions plugin-memory plugin-tokentracker plugin-opencode llm-service-lite)
 for pkg in "${OUR_PKGS[@]}"; do
   node -e '
     const [src, nm, stagePkg] = process.argv.slice(1)
@@ -237,6 +237,7 @@ grep -q 'patch 15' "$NM/@deepseek-ai/dsh-http-proxy/lib/index.js" || die "http-p
 grep -q 'appendPluginRecord' "$NM/@deepseek-ai/dsh-session-store/lib/index.js" || die "dsh-session-store lacks appendPluginRecord (plugin-mode records its selection with it)"
 [[ -f "$NM/@dsh-android/plugin-mode/index.js" ]] || die "plugin-mode missing"
 [[ -f "$NM/@dsh-android/plugin-tokentracker/index.js" && -f "$NM/@dsh-android/plugin-tokentracker/reader.js" ]] || die "plugin-tokentracker missing (TokenTracker usage ledger)"
+[[ -f "$NM/@dsh-android/plugin-opencode/index.js" ]] || die "plugin-opencode missing (bundled OpenCode integration)"
 # Bundled prompt-rules plugin: entry point, its own bundle patch, and the rows that mount it.
 [[ -f "$NM/dsh-purge-community/lib/index.js" && -f "$NM/dsh-purge-community/package.json" ]] || die "dsh-purge-community missing (bundled prompt-rules plugin)"
 grep -q "name: 'dsh-purge-community'" "$NM/@dsh-android/bundle-android/cordis.patch.yml" || die "bundle patch lost the dsh-purge rows"
