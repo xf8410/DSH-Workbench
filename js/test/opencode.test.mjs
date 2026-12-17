@@ -144,24 +144,43 @@ test('successful summary and timeout/spawn failure statuses', () => {
 })
 
 test('plugin registers opencode and opencode_status; opencode is shell-category with required prompt', async () => {
-  const tools = []
-  const ctx = { tools: { register: definition => tools.push(definition) } }
-  apply(ctx, { timeoutMs: 60_000 })
-  assert.deepEqual(tools.map(tool => tool.name).sort(), ['opencode', 'opencode_status'])
-  const run = tools.find(tool => tool.name === 'opencode')
-  const status = tools.find(tool => tool.name === 'opencode_status')
-  assert.equal(run.parameters.prompt.required, true)
-  assert.equal(run.parameters.auto.type, 'boolean')
-  assert.equal(categoryOf('opencode'), 'shell')
-  assert.equal(status.isConcurrencySafe(), true)
-  assert.equal(run.isConcurrencySafe(), false)
+  const saved = {
+    android: process.env.DSH_ANDROID_PACKAGE,
+    native: process.env.DSH_NATIVE_DIR,
+    bin: process.env.DSH_OPENCODE_BIN,
+  }
+  delete process.env.DSH_OPENCODE_BIN
+  delete process.env.DSH_NATIVE_DIR
+  process.env.DSH_ANDROID_PACKAGE = 'io.github.jackwener.dsh.wb'
+  try {
+    const tools = []
+    const ctx = { tools: { register: definition => tools.push(definition) } }
+    apply(ctx, { timeoutMs: 60_000 })
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ['opencode', 'opencode_status'])
+    const run = tools.find(tool => tool.name === 'opencode')
+    const status = tools.find(tool => tool.name === 'opencode_status')
+    assert.equal(run.parameters.prompt.required, true)
+    assert.equal(run.parameters.auto.type, 'boolean')
+    assert.equal(categoryOf('opencode'), 'shell')
+    assert.equal(status.isConcurrencySafe(), true)
+    assert.equal(run.isConcurrencySafe(), false)
 
-  const reply = await status.execute({}, {})
-  assert.equal(typeof reply.content[0].text, 'string')
-  const payload = JSON.parse(reply.content[0].text)
-  assert.equal(payload.expectedVersion, OPENCODE_VERSION)
-  assert.equal(payload.source, 'bundled')
-  assert.equal(payload.bundled.loader, BUNDLED.loader)
+    const reply = await status.execute({}, {})
+    assert.equal(typeof reply.content[0].text, 'string')
+    const payload = JSON.parse(reply.content[0].text)
+    assert.equal(payload.expectedVersion, OPENCODE_VERSION)
+    assert.equal(payload.source, 'bundled')
+    assert.equal(payload.bundled.loader, BUNDLED.loader)
+  } finally {
+    for (const [key, value] of Object.entries({
+      DSH_ANDROID_PACKAGE: saved.android,
+      DSH_NATIVE_DIR: saved.native,
+      DSH_OPENCODE_BIN: saved.bin,
+    })) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
 })
 
 test('runChild captures a real child process and feeds the parser', async () => {
