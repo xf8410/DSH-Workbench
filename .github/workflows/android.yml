@@ -55,7 +55,10 @@ jobs:
         env:
           JNI_DIR: ${{ github.workspace }}/toolchains/out/jniLibs
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash native/prebuilt.sh fetch
+        run: |
+          bash native/prebuilt.sh fetch
+          # prebuilt.sh clears jniLibs/*.so first, so OpenCode must be unpacked afterwards.
+          bash native/opencode.sh fetch
 
       - name: Build JavaScript engine
         env:
@@ -122,6 +125,10 @@ jobs:
             lib/arm64-v8a/libdsh_pty.so \
             lib/arm64-v8a/libdsh_flock.so \
             lib/arm64-v8a/librg.so \
+            lib/arm64-v8a/libc.musl-aarch64_x.so \
+            lib/arm64-v8a/libopencode-payload.so \
+            lib/arm64-v8a/libstdc++_x.so \
+            lib/arm64-v8a/libgcc_s_x.so \
             assets/engine.zip \
             assets/shizuku/shizuku.apk \
             assets/shizuku/LICENSE
@@ -309,4 +316,3 @@ jobs:
           git switch -c ci-notes
           git add ci/last-failure.md
           git commit -m "ci: record app-test failure of ${{ github.sha }}" || true
-          git push -f origin ci-notes || true
