@@ -1,0 +1,26 @@
+{
+  "name": "@dsh-android/plugin-opencode",
+  "version": "0.1.0",
+  "description": "Bundled OpenCode coding-agent integration for DSH on Android: launches the Alpine musl loader + OpenCode arm64-musl payload from nativeLibraryDir and exposes approval-gated `opencode` and read-only `opencode_status` tools.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "package.json"
+  ],
+  "engines": {
+    "dsh": "0.3.0-rc.2"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "opencode",
+    "android"
+  ]
+}
