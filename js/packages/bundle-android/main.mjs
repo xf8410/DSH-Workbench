@@ -33,11 +33,13 @@ installCrashRecorder(boot.paths)
 // 单个技能失败只记一行日志，绝不拦住引擎启动。
 //   glb3d    GLB 渲染预览 / 比例测量 / 按高度带改比例
 //   imagegen 生图 / 改图（images/edits multipart、images/generations）
+//   opencode  内置 OpenCode 编程代理（opencode / opencode_status 工具）
 const here = dirname(fileURLToPath(import.meta.url))
 const home = process.env.DSH_HOME || join(process.env.HOME || '', '.dsh')
 const BUNDLED_SKILLS = [
   { id: 'glb3d', files: [['glb3d.mjs', 'glb.mjs'], ['glb3d-skill.md', 'SKILL.md']] },
   { id: 'imagegen', files: [['imagegen.mjs', 'imagegen.mjs'], ['imagegen-skill.md', 'SKILL.md']] },
+  { id: 'opencode', files: [['opencode-skill.md', 'SKILL.md']] },
 ]
 for (const skill of BUNDLED_SKILLS) {
   try {
