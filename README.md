@@ -35,6 +35,7 @@
 | 按项目分家的会话 | 每个本地目录绑定自己的会话；改路径即丢弃旧绑定；**有任务在跑时切项目不会杀掉引擎**，直接说明等它结束 | `ProjectSessionBindingsTest` |
 | 手动 SSH 工作区 | 点「连接」才连；首次显示主机指纹，确认后才发口令；指纹变化直接拒绝；SFTP 浏览、读取、编辑、保存 | 传输层与冲突规则有测试；**没有真机/真实主机验收** |
 | 固定签名与两个包名 | 主版 `io.github.jackwener.dsh.wb`、双开版 `io.github.jackwener.dsh.dual`，同一张证书，CI 校验实际成品 | 证书 SHA-256 `e957d35f…bae`；不证明可覆盖安装 |
+| 内置 OpenCode | APK 直接打包 OpenCode 1.19.6 的 Linux arm64-musl 运行时（musl 加载器 + libstdc++/libgcc 改名为 `.so` 放进 `jniLibs`），通过 `opencode` / `opencode_status` 工具在会话工作区运行；不需要 Termux、root 或外部安装 | `native/opencode.sh fetch` 按 SHA-256 抓取并校验；`js/test/opencode.test.mjs` 覆盖运行时解析与事件解析；[docs/OPENCODE.md](docs/OPENCODE.md) |
 
 远端保存的语义是**尽力而为**：SFTP 没有条件写，只能比较读取时的时间与大小；同一秒内被改过检测不到，确认不了就报「结果未知」，不重试也不假装成功。
 
@@ -44,6 +45,7 @@
 2. 登录 DeepSeek 账号，或填 [API key](https://platform.deepseek.com/api_keys)；其他服务商在 设置 → 模型服务 里加。
 3. 工作区页面新建本地项目 → 「浏览文件」进编辑器；或选远端条目 → 「连接」走 SSH。
 4. 用到屏幕、通知等能力时，App 会引导开启；Shizuku 可选，能解锁更多系统开关。
+5. 想在 App 里用 OpenCode：在 `$DSH_HOME/opencode.json` 配好模型后，让 Agent 调用 `opencode` 工具，或直接说「用内置 OpenCode 看一下这个项目」。详见 [docs/OPENCODE.md](docs/OPENCODE.md)。
 
 ## 继承自上游的能力
 
@@ -68,6 +70,7 @@
 
 ```bash
 native/prebuilt.sh fetch                 # 预编译 libnode 等，校验哈希
+bash native/opencode.sh fetch            # 抓取并校验 OpenCode 运行时 → jniLibs（须在 prebuilt.sh 之后）
 OUT_DIR=<engineOut> js/build-engine.sh   # dsh + 插件 + 补丁 → engine.zip
 ./gradlew :app:assembleDebug -Pdsh.engineOut=<engineOut>
 ```
