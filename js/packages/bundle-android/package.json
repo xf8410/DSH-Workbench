@@ -1,7 +1,7 @@
 {
   "name": "@dsh-android/bundle-android",
   "version": "0.1.0",
-  "description": "DSH-Android profile bundle and engine entry (main.mjs): layered over dsh-base + dsh-sdk-app; trims desktop/web/experimental rows, runs approval-only without an OS sandbox, mounts the device, guard, mode, account and extensions plugins, dsh's plugin manager and market, and the dormant llm-service-lite row for third-party models. Also ships two built-in skills: glb3d (GLB preview renderer / proportion measurer / band scaler) and imagegen (images/edits + images/generations client).",
+  "description": "DSH-Android profile bundle and engine entry (main.mjs): layered over dsh-base + dsh-sdk-app; trims desktop/web/experimental rows, runs approval-only without an OS sandbox, mounts the device, guard, mode, account and extensions plugins, dsh's plugin manager and market, and the dormant llm-service-lite row for third-party models. Also ships three built-in skills: glb3d (GLB preview renderer / proportion measurer / band scaler), imagegen (images/edits + images/generations client), and opencode (bundled OpenCode 1.19.6 coding-agent integration via plugin-opencode) so OpenCode runs without Termux.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -13,7 +13,8 @@
     "glb3d.mjs",
     "glb3d-skill.md",
     "imagegen.mjs",
-    "imagegen-skill.md"
+    "imagegen-skill.md",
+    "opencode-skill.md"
   ],
   "exports": {
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -37,6 +38,7 @@
     "@dsh-android/plugin-memory": "0.1.0",
     "@dsh-android/plugin-mode": "0.1.0",
     "@dsh-android/plugin-tokentracker": "0.1.0",
-    "@snnh/dsh-llm-service-lite": "0.2.1"
+    "@snnh/dsh-llm-service-lite": "0.2.1",
+    "@dsh-android/plugin-opencode": "0.1.0"
   }
 }
