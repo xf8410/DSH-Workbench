@@ -1,31 +1,31 @@
 {
   "format": 1,
   "packageName": "io.github.jackwener.dsh.wb",
-  "versionCode": 44,
-  "versionName": "0.6.0",
+  "versionCode": 45,
+  "versionName": "0.6.1",
   "minSdk": 29,
   "apk": {
-    "name": "DSH-Workbench-v0.6.0-arm64.apk",
-    "size": 118775454,
-    "sha256": "b6ac7272e597b702b34f241111466fd581b077130bfafc992155da505c1e65f8",
+    "name": "DSH-Workbench-v0.6.1-arm64.apk",
+    "size": 198590421,
+    "sha256": "9307272214e21fce29d32bf67b5468729654fd868b26e9b3432bc4faee41774b",
     "urls": [
-      "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.0/DSH-Workbench-v0.6.0-arm64.apk"
+      "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.1/DSH-Workbench-v0.6.1-arm64.apk"
     ]
   },
   "signerSha256": "e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae",
+  "notes": {
+    "zh": "DSH-Workbench v0.6.1（versionCode 45）修复手机端智能体引擎启动 OOM 与内置更新器问题：\n\n- 智能体引擎：把引擎进程的 `--max-old-space-size=1536` 放到继承的 768MB 子进程上限之后，修复 125 个工具注册时 V8 堆 816MB 爆掉、`sdk channel closed: EPIPE` 启动失败的问题；子进程仍保持 768MB 上限。\n- 检查更新：更新源切回 `xf8410/DSH-Workbench` 的 `update.json`，修复 `packageName` 不匹配报错；同时支持 `.wb` 主包和 `.dual` 双开包的清单校验与覆盖安装。\n- 插件市场：精选索引地址改为本分支的 `plugins/index.json`，旧的上游地址会自动迁移。\n- 版本号提升到 0.6.1（versionCode 45），确保 0.6.0 能收到更新提醒。\n\n安装包：arm64-v8a，Android 10+，固定签名，可直接覆盖安装。\n- io.github.jackwener.dsh.wb：DSH-Workbench-v0.6.1-arm64.apk\n- io.github.jackwener.dsh.dual：DSH-Workbench-v0.6.1-dual-arm64.apk",
+    "en": "DSH-Workbench v0.6.1 (versionCode 45) fixes the mobile agent engine startup OOM and the built-in updater:\n\n- Agent engine: appends `--max-old-space-size=1536` after the inherited 768MB child-process cap so startup with 125 registered tools no longer hits the 816MB V8 heap limit and fails with `sdk channel closed: EPIPE`; child processes keep the 768MB cap.\n- Update checker: points at `xf8410/DSH-Workbench`'s `update.json`, fixing the `packageName` mismatch error, and validates both the `.wb` main package and the `.dual` variant for in-place updates.\n- Plugin market: the curated index now points at this fork's `plugins/index.json`; legacy upstream URLs migrate automatically.\n- Version bumped to 0.6.1 (versionCode 45) so 0.6.0 receives the update prompt.\n\nAPKs: arm64-v8a, Android 10+, fixed signing certificate, installs over the previous build.\n- io.github.jackwener.dsh.wb: DSH-Workbench-v0.6.1-arm64.apk\n- io.github.jackwener.dsh.dual: DSH-Workbench-v0.6.1-dual-arm64.apk"
+  },
+  "publishedAt": "2026-12-18T06:46:25Z",
   "variants": {
     "io.github.jackwener.dsh.dual": {
-      "name": "DSH-Workbench-v0.6.0-dual-arm64.apk",
-      "size": 118775454,
-      "sha256": "587fa22096d5764854794bdd7f0aa69bc68e33f27aaa1430d3751937f2f20258",
+      "name": "DSH-Workbench-v0.6.1-dual-arm64.apk",
+      "size": 198590421,
+      "sha256": "7e552d378aabc03ee0eca3209896eafce97694d94067f6f7c45f649b4261d73c",
       "urls": [
-        "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.0/DSH-Workbench-v0.6.0-dual-arm64.apk"
+        "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.1/DSH-Workbench-v0.6.1-dual-arm64.apk"
       ]
     }
-  },
-  "notes": {
-    "zh": "DSH-Workbench v0.6.0（versionCode 44）：引擎升级到 dsh 0.3.0-rc.2，适配原生 approval/request、user-question/ask 与重写后的工具注册表；修复技能路径与崩溃归因、扩展启动时序、子代理分类与 0.3.0 profile 行开关。\n\n安装包：arm64-v8a，Android 10+，固定签名，可直接覆盖安装。\n- io.github.jackwener.dsh.wb：DSH-Workbench-v0.6.0-arm64.apk\n- io.github.jackwener.dsh.dual：DSH-Workbench-v0.6.0-dual-arm64.apk",
-    "en": "DSH-Workbench v0.6.0 (versionCode 44): engine upgraded to dsh 0.3.0-rc.2 with native approval/request and user-question/ask, rewritten tool registry, skill-path/crash attribution fixes, extension startup ordering, subagent classification, and 0.3.0 profile row switches.\n\nAPKs: arm64-v8a, Android 10+, fixed signing certificate, installs over the previous build.\n- io.github.jackwener.dsh.wb: DSH-Workbench-v0.6.0-arm64.apk\n- io.github.jackwener.dsh.dual: DSH-Workbench-v0.6.0-dual-arm64.apk"
-  },
-  "publishedAt": "2026-12-14T23:19:45Z"
+  }
 }
