@@ -337,13 +337,14 @@ test('errors: manager results become UserErrors', () => {
 
 // ── index sources: mirrors, fallback, memory, migration ─────────────────────
 
-test('index URLs: the curated index moved to jackwener/DSH-Android; stored lists are migrated', () => {
-  assert.equal(CURATED_INDEX, 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json')
+test('index URLs: the curated index moved to this fork; stored upstream lists are migrated', () => {
+  assert.equal(CURATED_INDEX, 'https://cdn.jsdelivr.net/gh/xf8410/DSH-Workbench@main/plugins/index.json')
   assert.deepEqual(DEFAULT_INDEXES, [CURATED_INDEX])
-  const old = 'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'
+  const oldUpstream = 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json'
+  const oldLegacy = 'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'
   const other = 'https://example.com/index.json'
-  assert.deepEqual(migrateIndexes([other, old]), { urls: [other, CURATED_INDEX], changed: true })
-  assert.deepEqual(migrateIndexes([old, CURATED_INDEX]), { urls: [CURATED_INDEX], changed: true })
+  assert.deepEqual(migrateIndexes([other, oldUpstream, oldLegacy]), { urls: [other, CURATED_INDEX], changed: true })
+  assert.deepEqual(migrateIndexes([oldUpstream, CURATED_INDEX]), { urls: [CURATED_INDEX], changed: true })
   assert.deepEqual(migrateIndexes([CURATED_INDEX, other]), { urls: [CURATED_INDEX, other], changed: false })
   assert.deepEqual(migrateIndexes(undefined), { urls: undefined, changed: false })
 })

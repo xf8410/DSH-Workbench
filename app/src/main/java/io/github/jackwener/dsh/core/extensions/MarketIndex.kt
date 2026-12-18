@@ -19,14 +19,17 @@ import java.net.URI
  */
 object MarketIndex {
     /**
-     * DSH-Android's curated index (§9.5), served from this repository through jsDelivr. The engine
+     * DSH-Workbench's curated index (§9.5), served from this fork through jsDelivr. The engine
      * fetches it (and every GitHub-hosted index) from the first of its equivalent CDNs that answers
      * (js/packages/plugin-extensions/fetch-sources.js); the app never fetches an index itself.
      */
-    const val CURATED_URL = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+    const val CURATED_URL = "https://cdn.jsdelivr.net/gh/xf8410/DSH-Workbench@main/plugins/index.json"
 
-    /** Former addresses of [CURATED_URL] (the repository was jackwener/DeepseekHarness-Android); the engine migrates stored lists. */
-    val LEGACY_CURATED_URLS = listOf("https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json")
+    /** Former addresses of [CURATED_URL] (upstream and the earlier repository name); stored lists are migrated. */
+    val LEGACY_CURATED_URLS = listOf(
+        "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json",
+        "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json",
+    )
 
     fun isCurated(url: String): Boolean = url == CURATED_URL || url in LEGACY_CURATED_URLS
 

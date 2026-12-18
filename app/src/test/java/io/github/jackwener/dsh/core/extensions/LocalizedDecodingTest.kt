@@ -104,12 +104,15 @@ class LocalizedDecodingTest {
     }
 
     @Test fun `curated index URL moved and legacy lists migrate`() {
-        assertEquals("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json", MarketIndex.CURATED_URL)
-        val old = MarketIndex.LEGACY_CURATED_URLS.single()
-        assertTrue(old.contains("DeepseekHarness-Android"))
-        assertTrue(MarketIndex.isCurated(old)); assertTrue(MarketIndex.isCurated(MarketIndex.CURATED_URL)); assertFalse(MarketIndex.isCurated("https://x/i.json"))
-        assertEquals(listOf("https://x/i.json", MarketIndex.CURATED_URL), MarketIndex.migrateIndexes(listOf("https://x/i.json", old, MarketIndex.CURATED_URL)))
-        assertEquals(listOf(MarketIndex.CURATED_URL), MarketIndex.migrateIndexes(listOf(old)))
+        assertEquals("https://cdn.jsdelivr.net/gh/xf8410/DSH-Workbench@main/plugins/index.json", MarketIndex.CURATED_URL)
+        assertEquals(listOf("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json", "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json"), MarketIndex.LEGACY_CURATED_URLS)
+        val oldUpstream = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+        val oldLegacy = "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json"
+        assertTrue(MarketIndex.isCurated(oldUpstream)); assertTrue(MarketIndex.isCurated(oldLegacy))
+        assertTrue(MarketIndex.isCurated(MarketIndex.CURATED_URL)); assertFalse(MarketIndex.isCurated("https://x/i.json"))
+        assertEquals(listOf("https://x/i.json", MarketIndex.CURATED_URL),
+            MarketIndex.migrateIndexes(listOf("https://x/i.json", oldUpstream, oldLegacy, MarketIndex.CURATED_URL)))
+        assertEquals(listOf(MarketIndex.CURATED_URL), MarketIndex.migrateIndexes(listOf(oldUpstream, oldLegacy)))
     }
 
     @Test fun `engine node options lengthen the happy-eyeballs attempt timeout`() {

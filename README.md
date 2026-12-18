@@ -10,7 +10,7 @@
 ![Android](https://img.shields.io/badge/Android-10%2B-34A853?style=flat-square&logo=android&logoColor=white)
 ![ABI](https://img.shields.io/badge/ABI-arm64--v8a-555?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-dsh%200.3.0%20%C2%B7%20Node%2024-4D6BFE?style=flat-square)
-![Version](https://img.shields.io/badge/version-0.6.0-4D6BFE?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.6.1-4D6BFE?style=flat-square)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)
 
 **[下载 APK](../../releases)** • **[本分支新增](#这个分支加了什么)** • **[已知限制](#已知限制)** • **[从源码构建](#开发者)**
@@ -23,7 +23,7 @@
 
 上游是 [jackwener/DSH-Android](https://github.com/jackwener/DSH-Android)：把 dsh 和一个 Node 24 运行时塞进一个 APK，
 不用 root、不用 Termux，Agent 能读屏、点按、改设置、跑脚本。
-**本仓库是它的个人分支**，保留上游全部能力，另加一组面向「在手机上写代码」的功能。版本号从本分支自己的 `version.properties` 走，当前 **0.6.0（versionCode 44）**。
+**本仓库是它的个人分支**，保留上游全部能力，另加一组面向「在手机上写代码」的功能。版本号从本分支自己的 `version.properties` 走，当前 **0.6.1（versionCode 45）**。
 
 ## 这个分支加了什么
 
