@@ -157,10 +157,11 @@ jobs:
 
       - name: Assemble dual APK (io.github.jackwener.dsh.dual)
         shell: bash
-        env:
-          DUAL_ID: ${{ vars.DSH_DUAL_APP_ID || 'io.github.jackwener.dsh.dual' }}
         run: |
           set -euo pipefail
+          # Keep the published dual package ID fixed: update manifests list variants under this
+          # package, and a different ID makes installed dual builds reject the downloaded APK.
+          DUAL_ID=io.github.jackwener.dsh.dual
           test "$DUAL_ID" != "$(cat "$RUNNER_TEMP/main-id.txt")"
           bash gradlew :app:assembleRelease "-Pdsh.applicationId=$DUAL_ID" \
             -Pdsh.nativeOut=${{ github.workspace }}/toolchains/out/jniLibs \
