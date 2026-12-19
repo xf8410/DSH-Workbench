@@ -1,30 +1,30 @@
 {
   "format": 1,
   "packageName": "io.github.jackwener.dsh.wb",
-  "versionCode": 46,
-  "versionName": "0.6.2",
+  "versionCode": 47,
+  "versionName": "0.6.3",
   "minSdk": 29,
   "apk": {
-    "name": "DSH-Workbench-v0.6.2-arm64.apk",
-    "size": 198590421,
-    "sha256": "ca5022a14179af17db4ab1660fe64e283bc20a31120fbe8e2dbf10b0b294a623",
+    "name": "DSH-Workbench-v0.6.3-arm64.apk",
+    "size": 198610901,
+    "sha256": "21478736145d7b20fe5171fba0ce54ba31276665f61ae09763eaf1ac66d58fbf",
     "urls": [
-      "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.2/DSH-Workbench-v0.6.2-arm64.apk"
+      "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.3/DSH-Workbench-v0.6.3-arm64.apk"
     ]
   },
   "signerSha256": "e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae",
   "notes": {
-    "zh": "修复引擎启动失败后重试时会话状态被忽略的问题。服务绑定中断、通信通道关闭或启动握手超时时及时报告失败，减少重复等待。",
-    "en": "Fix lost session status after startup retries and fail promptly on service disconnect, RPC EOF or startup handshake timeout."
+    "zh": "引擎启动与会话恢复增加超时和阶段诊断，取消启动时清理等待状态。历史恢复失败时暂停发送，避免丢失上下文。统计插件改为按需扫描，限制单个日志的解压大小。",
+    "en": "Bound engine startup and session restore waits, clear cancelled startup state, stop sending on failed restore, and defer token scans with a decoded log size limit."
   },
-  "publishedAt": "2026-12-19T14:33:50Z",
+  "publishedAt": "2026-12-19T15:47:37Z",
   "variants": {
     "io.github.jackwener.dsh.dual": {
-      "name": "DSH-Workbench-v0.6.2-dual-arm64.apk",
-      "size": 198590421,
-      "sha256": "5eeecf973d1840e969fbec72e111c6b825007aa85670ba74150a1781e40f0f43",
+      "name": "DSH-Workbench-v0.6.3-dual-arm64.apk",
+      "size": 198610901,
+      "sha256": "92e5aebdcc0b154d7df0266bb751bd4959fb308c6eaf192fdc5a1ef4946ac893",
       "urls": [
-        "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.2/DSH-Workbench-v0.6.2-dual-arm64.apk"
+        "https://github.com/xf8410/DSH-Workbench/releases/download/v0.6.3/DSH-Workbench-v0.6.3-dual-arm64.apk"
       ]
     }
   }
