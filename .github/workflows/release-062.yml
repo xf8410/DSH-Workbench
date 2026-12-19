@@ -1,0 +1,51 @@
+name: Publish v0.6.2
+on:
+  workflow_run:
+    workflows: ['Android build']
+    branches: [main]
+    types: [completed]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_commit.message == 'release: DSH-Workbench v0.6.2 (46)'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: DSH-Workbench-*-apk
+          merge-multiple: true
+          path: dist
+      - name: Verify both packages and generate update.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp dist/dsh-workbench.apk DSH-Workbench-v0.6.2-arm64.apk
+          cp dist/dsh-workbench-dual.apk DSH-Workbench-v0.6.2-dual-arm64.apk
+          tools_dir=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1 | xargs dirname)
+          python3 tools/make-update-manifest.py DSH-Workbench-v0.6.2-arm64.apk \
+            --variant-apk DSH-Workbench-v0.6.2-dual-arm64.apk \
+            --aapt2 "$tools_dir/aapt2" --apksigner "$tools_dir/apksigner" \
+            --repo "$GITHUB_REPOSITORY" --expect-signer e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae \
+            --notes-zh '修复引擎启动失败后重试时会话状态被忽略的问题。服务绑定中断、通信通道关闭或启动握手超时时及时报告失败，减少重复等待。' \
+            --notes-en 'Fix lost session status after startup retries and fail promptly on service disconnect, RPC EOF or startup handshake timeout.' -o update.json
+          jq -e '.versionCode == 46 and .versionName == "0.6.2" and .packageName == "io.github.jackwener.dsh.wb" and (.variants | has("io.github.jackwener.dsh.dual"))' update.json
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$SOURCE"
+          gh release create v0.6.2 --target "$SOURCE" --latest --title 'DSH-Workbench v0.6.2' --notes "$(jq -r '.notes.zh, .notes.en' update.json)" DSH-Workbench-v0.6.2-arm64.apk DSH-Workbench-v0.6.2-dual-arm64.apk update.json
