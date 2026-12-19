@@ -33,13 +33,12 @@ jobs:
           set -euo pipefail
           cp dist/dsh-workbench.apk DSH-Workbench-v0.6.2-arm64.apk
           cp dist/dsh-workbench-dual.apk DSH-Workbench-v0.6.2-dual-arm64.apk
-          tools_dir=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1 | xargs dirname)
+          printf '%s\n' '修复引擎启动失败后重试时会话状态被忽略的问题。服务绑定中断、通信通道关闭或启动握手超时时及时报告失败，减少重复等待。' > notes-zh.txt
+          printf '%s\n' 'Fix lost session status after startup retries and fail promptly on service disconnect, RPC EOF or startup handshake timeout.' > notes-en.txt
           python3 tools/make-update-manifest.py DSH-Workbench-v0.6.2-arm64.apk \
             --variant-apk DSH-Workbench-v0.6.2-dual-arm64.apk \
-            --aapt2 "$tools_dir/aapt2" --apksigner "$tools_dir/apksigner" \
             --repo "$GITHUB_REPOSITORY" --expect-signer e957d35ffea785ef707adca8620b41395d93b3e539be7c58be54b93ed9229bae \
-            --notes-zh '修复引擎启动失败后重试时会话状态被忽略的问题。服务绑定中断、通信通道关闭或启动握手超时时及时报告失败，减少重复等待。' \
-            --notes-en 'Fix lost session status after startup retries and fail promptly on service disconnect, RPC EOF or startup handshake timeout.' -o update.json
+            --notes-zh notes-zh.txt --notes-en notes-en.txt -o update.json
           jq -e '.versionCode == 46 and .versionName == "0.6.2" and .packageName == "io.github.jackwener.dsh.wb" and (.variants | has("io.github.jackwener.dsh.dual"))' update.json
       - name: Publish stable release
         env:
