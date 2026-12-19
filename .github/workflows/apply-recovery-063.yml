@@ -1,0 +1,136 @@
+name: Apply recovery 063
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/apply-recovery-063.yml']
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.repository == 'xf8410/DSH-Workbench' && github.event.head_commit.message == 'ci: apply verified startup recovery changes for 0.6.3 [verify only]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply reviewed edits and check exact output
+        shell: python
+        run: |
+          from pathlib import Path
+          from hashlib import sha256
+          def edit(path, digest, changes):
+              p = Path(path)
+              lines = p.read_text().splitlines(keepends=True)
+              for first, last, new in reversed(changes):
+                  lines[first-1:last] = [new+'\n'] if new else []
+              result = ''.join(lines).rstrip('\n')
+              for data in (result, result+'\n'):
+                  if sha256(data.encode()).hexdigest() == digest:
+                      p.write_text(data)
+                      print('Verified', p)
+                      return
+              raise ValueError(path + ' mismatch: '+sha256(result.encode()).hexdigest()+' '+sha256((result+'\n').encode()).hexdigest())
+          js = 'js/packages/plugin-tokentracker/'
+          kt = 'app/src/main/java/io/github/jackwener/dsh/core/'
+          edit(js+'index.js','e53a18f5bc48759f9087b5c22d99e07379e136809d01d2611cf510107450fa8e',[(84,95,"  // Scan only on explicit use. Even setImmediate would block the SDK event loop.")])
+          edit(js+'reader.js','7bf0c9ee8eb4b9824fb60f6108253c6bf6c3359fc11c2fb96d5c3d5be5babbed',[(56,56,"""  try {
+              return zstd(readFully(file), { maxOutputLength: MAX_BYTES }).toString('utf8')
+            } catch (error) {
+              if (error.code !== 'ERR_BUFFER_TOO_LARGE') throw error
+              throw Object.assign(new Error('decoded log exceeds size limit'), { code: 'TOO_LARGE' })
+            }""")])
+          edit(kt+'engine/EngineManager.kt','7394542a4725c35cd9f8f7d65fa639c39e15f0b18777bbcc20d92f1d739edca1',[
+              (199,199,'''    suspend fun sdk(route: EngineRoute?): JsonRpcPeer = acquireEngine { sdkLocked(route) }
+
+              // Include contention in the deadline, but never tear down another caller's engine.
+              private suspend fun acquireEngine(block: suspend () -> JsonRpcPeer): JsonRpcPeer {
+                  var acquired = false
+                  return withTimeoutOrNull(120_000) {
+                      mutex.withLock {
+                          acquired = true
+                          stage("route")
+                          block()
+                      }
+                  } ?: error("Engine timeout (120s): ${if (acquired) startupStage else "waiting for engine lock"}")
+              }
+
+              @Volatile private var startupStage = "idle"
+
+              private fun stage(name: String) {
+                  startupStage = name
+                  Log.i(TAG, "engine startup: $name")
+              }
+
+              private suspend fun sdkLocked(route: EngineRoute?): JsonRpcPeer {'''),
+              (230,230,'        return peer'),
+              (234,234,'    suspend fun control(): JsonRpcPeer = acquireEngine {'),
+              (292,291,'            stage("bind")'),
+              (306,305,'            stage("service.start")'),
+              (326,325,'                stage("account/state")'),
+              (335,334,'            stage("android/models/reasoning")'),
+              (336,335,'            stage("initialize")'),
+              (365,370,r'''            val cancelled = e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException
+                      teardown(gen)
+                      killEngineProcess()
+                      if (cancelled) throw e
+                      restarts.recordFailure()
+                      val detail = engineLogTail()
+                      val reason = "$startupStage: ${e.message ?: e.javaClass.simpleName}"
+                      _state.value = EngineState.Failed(listOfNotNull(reason, detail).joinToString("\n"))
+                      throw EngineStartException(reason, detail, e)''')])
+          edit(kt+'session/SessionStore.kt','1ef1e5a604246b1873028a79d4b8dadd0fa9e7764d99a8a3dee3a4992c69545a',[
+              (294,294,'        val attempt = attempts.merge(sessionId, 1, Int::plus)'),
+              (317,316,'        var submitted = false'),
+              (318,319,'''            val model = prepareStep("model selection", 15_000) { runModel(sessionId) }
+                      val route = prepareStep("model route", 15_000) { engine.sessionRoute(model) }
+                      val sdk = engine.sdk(route)'''),
+              (323,330,'''            if (resumedIn[sessionId] != gen) {
+                          if (live.events.any { it.seq >= 0 }) {
+                              check(prepareStep("session/resume", 45_000) { resume(sdk, sessionId) }) {
+                                  "Session restore failed; message not sent"
+                              }
+                          }
+                          resumedIn[sessionId] = gen
+                      }
+                      prepareStep("android/session/permission", 15_000) { sendPreset(sdk, sessionId, flowOf(sessionId).value.preset) }
+                      prepareStep("android/session/mode", 15_000) { sendMode(sdk, sessionId, flowOf(sessionId).value.modeId) }
+                      prepareStep("android/session/model", 15_000) { sendModel(sdk, sessionId, engine.sessionRoute(model)) }
+                      submitted = true'''),
+              (355,354,'''            // Never mark an already submitted turn or a newer retry as interrupted.
+                      if (!submitted && (!live.running || live.startingEngine || live.waitingForNetwork)) {
+                          withContext(NonCancellable) {
+                              if (attempts[sessionId] == attempt && flowOf(sessionId).value.running) {
+                                  fail(sessionId, "engine_lost", context.getString(R.string.err_interrupted_previous), null, retryText)
+                              }
+                          }
+                      }'''),
+              (361,360,'''    private suspend fun <T : Any> prepareStep(stage: String, timeoutMs: Long, block: suspend () -> T): T =
+                  kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { block() }
+                      ?: error("$stage timed out (${timeoutMs / 1000}s); message not sent")
+          '''),
+              (499,499,'''        engine.sdkIfReady()?.let { sdk ->
+                      try {
+                          prepareStep("android/session/permission", 15_000) { sendPreset(sdk, sessionId, preset) }
+                      } catch (e: kotlinx.coroutines.CancellationException) {
+                          throw e
+                      } catch (e: Exception) {
+                          android.util.Log.w(TAG, "Live preset update failed", e)
+                      }
+                  }'''),
+              (503,504,'''        try {
+                      sdk.request("android/session/permission", buildJsonObject { put("sessionId", sessionId); put("preset", preset.id) })
+                  } catch (e: JsonRpcException) {
+                      if (e.code != -32601) throw e
+                      android.util.Log.w(TAG, "android/session/permission unsupported", e)
+                  }'''),
+              (535,535,'        try {'),
+              (540,540,'''        } catch (e: JsonRpcException) {
+                      if (e.code != -32601) throw e
+                      android.util.Log.w(TAG, "android/session/mode unsupported", e)
+                  }''')])
+      - name: Commit verified source only
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app/src/main/java/io/github/jackwener/dsh/core/{engine/EngineManager,session/SessionStore}.kt js/packages/plugin-tokentracker/{index,reader}.js
+          git diff --cached --check
+          git commit -m 'fix: bound engine acquisition and session restore; defer history scans [verify only]'
+          git push origin HEAD:main
