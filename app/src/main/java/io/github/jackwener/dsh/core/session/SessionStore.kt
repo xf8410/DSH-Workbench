@@ -291,7 +291,7 @@ class SessionStore @Inject constructor(
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
         val live = flowOf(sessionId).value
-        attempts.merge(sessionId, 1, Int::plus)
+        val attempt = attempts.merge(sessionId, 1, Int::plus)
         val appPrompt = text.startsWith(APP_PROMPT_PREFIX)
         // Steering a running turn (also a queued message sent now) stays part of the same task.
         if (!appPrompt && (!live.running || live.waitingForNetwork)) autoContinued.remove(sessionId)
@@ -314,20 +314,26 @@ class SessionStore @Inject constructor(
             fail(sessionId, "engine", context.getString(R.string.err_engine_crash_loop), null, retryText)
             return
         }
+        var submitted = false
         try {
-            val model = runModel(sessionId)
-            val sdk = engine.sdk(engine.sessionRoute(model))
+            val model = prepareStep("model selection", 15_000) { runModel(sessionId) }
+            val route = prepareStep("model route", 15_000) { engine.sessionRoute(model) }
+            val sdk = engine.sdk(route)
             mutate(sessionId) { it.copy(startingEngine = false) }
             engine.markSessionOpened()
             val gen = engine.generation
-            if (resumedIn[sessionId] != gen && (live.events.none { it.seq >= 0 } || resume(sdk, sessionId))) resumedIn[sessionId] = gen
-            // The guard needs the conversation's permission mode (ENGINE-CONTRACT: android/session/permission),
-            // plugin-mode its session mode (android/session/mode); both are re-sent before every prompt,
-            // also after a resume (a new engine generation knows neither).
-            sendPreset(sdk, sessionId, flowOf(sessionId).value.preset)
-            sendMode(sdk, sessionId, flowOf(sessionId).value.modeId)
-            // Its level is checked against what this engine reported (refreshed at start).
-            sendModel(sdk, sessionId, engine.sessionRoute(model))
+            if (resumedIn[sessionId] != gen) {
+                if (live.events.any { it.seq >= 0 }) {
+                    check(prepareStep("session/resume", 45_000) { resume(sdk, sessionId) }) {
+                        "Session restore failed; message not sent"
+                    }
+                }
+                resumedIn[sessionId] = gen
+            }
+            prepareStep("android/session/permission", 15_000) { sendPreset(sdk, sessionId, flowOf(sessionId).value.preset) }
+            prepareStep("android/session/mode", 15_000) { sendMode(sdk, sessionId, flowOf(sessionId).value.modeId) }
+            prepareStep("android/session/model", 15_000) { sendModel(sdk, sessionId, engine.sessionRoute(model)) }
+            submitted = true
             sdk.request("session/prompt", buildJsonObject {
                 put("sessionId", sessionId)
                 putJsonArray("contentBlocks") {
@@ -352,11 +358,23 @@ class SessionStore @Inject constructor(
         } catch (e: JsonRpcException) {
             fail(sessionId, "engine", e.message ?: "", e.code.toString(), retryText)
         } catch (e: kotlinx.coroutines.CancellationException) {
+            // Never mark an already submitted turn or a newer retry as interrupted.
+            if (!submitted && (!live.running || live.startingEngine || live.waitingForNetwork)) {
+                withContext(NonCancellable) {
+                    if (attempts[sessionId] == attempt && flowOf(sessionId).value.running) {
+                        fail(sessionId, "engine_lost", context.getString(R.string.err_interrupted_previous), null, retryText)
+                    }
+                }
+            }
             throw e
         } catch (e: Exception) {
             fail(sessionId, "engine", e.message ?: e.javaClass.simpleName, null, retryText)
         }
     }
+
+    private suspend fun <T : Any> prepareStep(stage: String, timeoutMs: Long, block: suspend () -> T): T =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { block() }
+            ?: error("$stage timed out (${timeoutMs / 1000}s); message not sent")
 
     /**
      * Re-opens a session logged in an earlier engine generation. dsh's resume can fail transiently
@@ -496,12 +514,24 @@ class SessionStore @Inject constructor(
         android.util.Log.i(TAG, "session $sessionId preset -> ${preset.id}", Throwable("setPreset caller"))
         if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset.id)
         mutate(sessionId) { it.copy(preset = preset) }
-        engine.sdkIfReady()?.let { sendPreset(it, sessionId, preset) }
+        engine.sdkIfReady()?.let { sdk ->
+            try {
+                prepareStep("android/session/permission", 15_000) { sendPreset(sdk, sessionId, preset) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "Live preset update failed", e)
+            }
+        }
     }
 
     private suspend fun sendPreset(sdk: JsonRpcPeer, sessionId: String, preset: PermissionPreset) {
-        runCatching { sdk.request("android/session/permission", buildJsonObject { put("sessionId", sessionId); put("preset", preset.id) }) }
-            .onFailure { android.util.Log.w(TAG, "android/session/permission failed", it) }
+        try {
+            sdk.request("android/session/permission", buildJsonObject { put("sessionId", sessionId); put("preset", preset.id) })
+        } catch (e: JsonRpcException) {
+            if (e.code != -32601) throw e
+            android.util.Log.w(TAG, "android/session/permission unsupported", e)
+        }
     }
 
     /**
@@ -532,12 +562,15 @@ class SessionStore @Inject constructor(
 
     private suspend fun sendMode(sdk: JsonRpcPeer, sessionId: String, modeId: String?) {
         val mode = settings.current().mode(modeId)
-        runCatching {
+        try {
             sdk.request("android/session/mode", buildJsonObject {
                 put("sessionId", sessionId)
                 put("mode", mode.payload(io.github.jackwener.dsh.core.model.modeDisplayName(context, mode)))
             })
-        }.onFailure { android.util.Log.w(TAG, "android/session/mode failed", it) }
+        } catch (e: JsonRpcException) {
+            if (e.code != -32601) throw e
+            android.util.Log.w(TAG, "android/session/mode unsupported", e)
+        }
     }
 
     /**

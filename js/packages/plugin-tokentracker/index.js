@@ -81,18 +81,7 @@ const newestLog = (sessionsRoot) => {
 
 export function apply(ctx, config = {}) {
   const store = createStore(config)
-  let disposed = false
-  ctx.on('dispose', () => { disposed = true })
-
-  // Warm the aggregate off the plugin start path: a cold boot must not wait on a scan,
-  // and a broken log can never keep the plugin from mounting.
-  const warm = () => {
-    if (disposed) return
-    try { store.ensure(STALE_MS) } catch (error) {
-      ctx.logger?.warn?.(`tokentracker: initial scan failed: ${error?.message ?? error}`)
-    }
-  }
-  setImmediate(warm)
+  // Scan only on explicit use. Even setImmediate would block the SDK event loop.
 
   const track = (args) => {
     const action = ACTIONS.has(args?.action) ? args.action : 'stats'

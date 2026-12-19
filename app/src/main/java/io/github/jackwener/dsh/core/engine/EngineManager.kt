@@ -196,7 +196,28 @@ class EngineManager @Inject constructor(
      * [sdk] for a prompt of a conversation running on [route] (its own model, #53; null = the default):
      * the credential / failed-route checks apply to that route, not to the default.
      */
-    suspend fun sdk(route: EngineRoute?): JsonRpcPeer = mutex.withLock {
+    suspend fun sdk(route: EngineRoute?): JsonRpcPeer = acquireEngine { sdkLocked(route) }
+
+    // Include contention in the deadline, but never tear down another caller's engine.
+    private suspend fun acquireEngine(block: suspend () -> JsonRpcPeer): JsonRpcPeer {
+        var acquired = false
+        return withTimeoutOrNull(120_000) {
+            mutex.withLock {
+                acquired = true
+                stage("route")
+                block()
+            }
+        } ?: error("Engine timeout (120s): ${if (acquired) startupStage else "waiting for engine lock"}")
+    }
+
+    @Volatile private var startupStage = "idle"
+
+    private fun stage(name: String) {
+        startupStage = name
+        Log.i(TAG, "engine startup: $name")
+    }
+
+    private suspend fun sdkLocked(route: EngineRoute?): JsonRpcPeer {
         val st = settings.current()
         val hasKey = secrets.read() != null
         val peer = sdk?.takeIf { _state.value == EngineState.Ready }?.let { peer ->
@@ -227,11 +248,11 @@ class EngineManager @Inject constructor(
             throw RouteUnavailableException("${st.providers.firstOrNull { it.id == target.provider }?.name ?: target.provider} / ${target.model}: ${failedRoute?.second ?: "unavailable"}")
         }
         if (deepSeek && !hasKey && !account.get().signedIn) throw NoCredentialsException()
-        peer
+        return peer
     }
 
     /** A ready peer for control traffic (account login, profile); never restarts a running engine. */
-    suspend fun control(): JsonRpcPeer = mutex.withLock {
+    suspend fun control(): JsonRpcPeer = acquireEngine {
         sdk?.takeIf { _state.value == EngineState.Ready } ?: startLocked(settings.current(), secrets.read() != null)
     }
 
@@ -289,6 +310,7 @@ class EngineManager @Inject constructor(
         // Failed starts retire their id without publishing it as the ready generation.
         val gen = nextEngineGeneration(generation, retiredGeneration)
         try {
+            stage("bind")
             var service = bind(gen, st.engineKeepAlive)
             if (runCatching { service.isRunning() }.getOrDefault(false)) {
                 // A previous :main died while :engine survived; Node runs once per process, so replace it.
@@ -303,6 +325,7 @@ class EngineManager @Inject constructor(
             val tBound = System.currentTimeMillis()
             val fingerprint = profileFingerprint(st, hasKey)
             withContext(Dispatchers.IO) { writeProfilePatch(profilePatch(st, hasKey)) }
+            stage("service.start")
             val handles = withContext(Dispatchers.IO) { service.start(environment(secrets.read(), providerKeys(st))) }
             val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles.pfd("sdk_in"))
             val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles.pfd("sdk_out"))
@@ -323,6 +346,7 @@ class EngineManager @Inject constructor(
             // The account decides the route when there is no key; read it before `initialize`.
             // A missing account method is optional; an unresponsive SDK is not.
             try {
+                stage("account/state")
                 val view = withTimeoutOrNull(90_000) { peer.request("account/state") }
                     ?: error("Engine startup timed out waiting for account/state (90s)")
                 account.get().onEngineView(view)
@@ -332,7 +356,9 @@ class EngineManager @Inject constructor(
             }
             // Before `initialize`: the route's reasoning level must be one this engine accepts.
             engineReasoning = null
+            stage("android/models/reasoning")
             refreshReasoning(peer, st)
+            stage("initialize")
             val tBooted = System.currentTimeMillis()
             val want = wantedRoute(st, hasKey)
             failedRoute = null
@@ -362,12 +388,15 @@ class EngineManager @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "engine start failed", e)
             if (e is EngineBackgroundStartException) { teardown(gen); throw e }
-            restarts.recordFailure()
-            val detail = engineLogTail()
+            val cancelled = e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException
             teardown(gen)
             killEngineProcess()
-            _state.value = EngineState.Failed(listOfNotNull(e.message ?: e.javaClass.simpleName, detail).joinToString("\n"))
-            throw EngineStartException(e.message ?: e.javaClass.simpleName, detail, e)
+            if (cancelled) throw e
+            restarts.recordFailure()
+            val detail = engineLogTail()
+            val reason = "$startupStage: ${e.message ?: e.javaClass.simpleName}"
+            _state.value = EngineState.Failed(listOfNotNull(reason, detail).joinToString("\n"))
+            throw EngineStartException(reason, detail, e)
         }
     }
 

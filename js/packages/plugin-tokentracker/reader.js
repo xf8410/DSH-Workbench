@@ -53,7 +53,12 @@ function decompress(file) {
   if (typeof zstd !== 'function') {
     throw Object.assign(new Error('this node has no zlib.zstdDecompressSync'), { code: 'NO_ZSTD' })
   }
-  return zstd(Buffer.from(readFully(file))).toString('utf8')
+  try {
+    return zstd(readFully(file), { maxOutputLength: MAX_BYTES }).toString('utf8')
+  } catch (error) {
+    if (error.code !== 'ERR_BUFFER_TOO_LARGE') throw error
+    throw Object.assign(new Error('decoded log exceeds size limit'), { code: 'TOO_LARGE' })
+  }
 }
 
 /** Raw log text: zstd frames are decoded, plain jsonl is read as-is. */
