@@ -46,6 +46,8 @@ import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun nextEngineGeneration(ready: Int, retired: Int) = maxOf(ready, retired) + 1
+
 sealed interface EngineState {
     data object Stopped : EngineState
     data object Starting : EngineState
@@ -125,7 +127,7 @@ class EngineManager @Inject constructor(
     @Volatile private var startedLocale: String = Locale.getDefault().toLanguageTag()
     /** Whether an SDK session was opened in this generation (then a route change needs a restart). */
     @Volatile private var sessionsOpened = false
-    private var death: CompletableDeferred<Unit>? = null
+    @Volatile private var death: CompletableDeferred<Unit>? = null
     /** Generation we asked to exit; its channel closing is not a crash. */
     @Volatile private var expectedExit = -1
     /** Backoff + circuit breaker for unexpected engine exits (see RestartPolicy). */
@@ -147,7 +149,7 @@ class EngineManager @Inject constructor(
     /** web_search needs a DeepSeek credential: the API key, or the account while on the account route. */
     private fun webSearch(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean) = hasKey || st.choice.isDeepSeek
 
-    private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean) = io.github.jackwener.dsh.core.extensions.appendPatchRows(
+    private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean): String = io.github.jackwener.dsh.core.extensions.appendPatchRows(
         renderProfilePatch(st.providers, webSearch(st, hasKey), io.github.jackwener.dsh.core.provider.appProductToken(io.github.jackwener.dsh.BuildConfig.VERSION_NAME),
             // Plugins' own sessions take the default (the stored levels: the patch must not depend on what this process reported).
             defaultModel = SessionModels.route(SessionModels.default(st), st, st.reasoningCatalog, deepSeekRoute(hasKey))),
@@ -284,7 +286,8 @@ class EngineManager @Inject constructor(
     private suspend fun startLocked(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean): JsonRpcPeer {
         _state.value = EngineState.Starting
         val t0 = System.currentTimeMillis()
-        val gen = generation + 1
+        // Failed starts retire their id without publishing it as the ready generation.
+        val gen = nextEngineGeneration(generation, retiredGeneration)
         try {
             var service = bind(gen, st.engineKeepAlive)
             if (runCatching { service.isRunning() }.getOrDefault(false)) {
@@ -318,9 +321,15 @@ class EngineManager @Inject constructor(
             peer.start(); bridgePeer.start()
             sessionsOpened = false
             // The account decides the route when there is no key; read it before `initialize`.
-            runCatching { withTimeout(90_000) { peer.request("account/state") } }
-                .onSuccess { account.get().onEngineView(it) }
-                .onFailure { Log.w(TAG, "account/state unavailable", it) }
+            // A missing account method is optional; an unresponsive SDK is not.
+            try {
+                val view = withTimeoutOrNull(90_000) { peer.request("account/state") }
+                    ?: error("Engine startup timed out waiting for account/state (90s)")
+                account.get().onEngineView(view)
+            } catch (e: JsonRpcException) {
+                if (e.code == -32000) throw e
+                Log.w(TAG, "account/state unavailable", e)
+            }
             // Before `initialize`: the route's reasoning level must be one this engine accepts.
             engineReasoning = null
             refreshReasoning(peer, st)
@@ -477,10 +486,22 @@ class EngineManager @Inject constructor(
         val died = CompletableDeferred<Unit>().also { death = it }
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
-                binder.linkToDeath({ died.complete(Unit); onEngineGone(gen) }, 0)
-                deferred.complete(IEngineService.Stub.asInterface(binder))
+                try {
+                    binder.linkToDeath({ disconnected() }, 0)
+                    deferred.complete(IEngineService.Stub.asInterface(binder))
+                } catch (e: android.os.RemoteException) {
+                    deferred.completeExceptionally(e)
+                    disconnected()
+                }
             }
-            override fun onServiceDisconnected(name: ComponentName?) { died.complete(Unit); onEngineGone(gen) }
+            private fun disconnected() {
+                died.complete(Unit)
+                deferred.completeExceptionally(IllegalStateException("Engine disconnected during bind"))
+                if (death === died) onEngineGone(gen)
+            }
+            override fun onServiceDisconnected(name: ComponentName?) = disconnected()
+            override fun onBindingDied(name: ComponentName?) = disconnected()
+            override fun onNullBinding(name: ComponentName?) = disconnected()
         }
         val intent = Intent(context, EngineService::class.java)
         try {
