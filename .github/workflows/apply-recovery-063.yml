@@ -9,19 +9,17 @@ jobs:
   apply:
     if: >-
       github.repository == 'xf8410/DSH-Workbench' &&
-      github.event.head_commit.message == 'ci: run pinned recovery patch with corrected trigger [verify only]'
+      github.event.head_commit.message == 'ci: preserve blank lines in verified recovery edits [verify only]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-      - name: Run the four hash-checked source edits from the reviewed parent
+          fetch-depth: 3
+      - name: Apply and verify exact reviewed sources
         shell: bash
         run: |
           set -euo pipefail
-          file=.github/workflows/apply-recovery-063.yml
-          test "$(git rev-parse HEAD^:$file)" = deb9a783b8409fbdc1df99590e71ee4452e7b903
-          git show HEAD^:"$file" | sed -n '17,128s/^          //p' > "$RUNNER_TEMP/recovery.py"
+          git cat-file blob deb9a783b8409fbdc1df99590e71ee4452e7b903 | sed -n '17,128{ s/^          //; p; }' > "$RUNNER_TEMP/recovery.py"
           python3 "$RUNNER_TEMP/recovery.py"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
