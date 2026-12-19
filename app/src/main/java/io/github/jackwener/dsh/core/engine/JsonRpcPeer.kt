@@ -56,6 +56,7 @@ class JsonRpcPeer(
     private val onNotification: suspend (method: String, params: JsonObject) -> Unit,
     private val onClosed: () -> Unit,
 ) {
+    @Volatile private var inputEnded = false
     private val nextId = AtomicLong(1)
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
     private val writeLock = Mutex()
@@ -91,6 +92,7 @@ class JsonRpcPeer(
             } catch (e: Exception) {
                 Log.w(TAG, "$name read loop ended", e)
             } finally {
+                inputEnded = true
                 pending.values.forEach { it.completeExceptionally(JsonRpcException(-32000, "$name channel closed")) }
                 pending.clear()
                 // Nobody is left to read a response: stop the handlers (and the device work they drive).
@@ -105,6 +107,8 @@ class JsonRpcPeer(
         val deferred = CompletableDeferred<JsonElement>()
         pending[id] = deferred
         try {
+            // Register first so EOF either fails the deferred or is observed here.
+            if (inputEnded) throw JsonRpcException(-32000, "$name channel closed")
             send(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) })
             return deferred.await()
         } catch (e: IOException) {
