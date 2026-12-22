@@ -230,7 +230,10 @@ export function apply(ctx, config = {}) {
       + 'context (newest session log broken down by event type: chars, CJK, estimated tokens, plus '
       + 'model config and tool-schema payload size — this answers "where did the context go"). '
       + 'No prompt text, tool output or file content is read or stored; `context` keeps lengths only.',
+    // Full JSON Schema (see plugin-opencode: register does not convert shorthand).
     parameters: {
+      type: 'object',
+      properties: {
       action: {
         type: 'string',
         description: 'stats (window totals, default) | status (store, scan health, today) | scan (rescan session logs now) '
@@ -240,6 +243,8 @@ export function apply(ctx, config = {}) {
       },
       window: { type: 'string', description: 'today (default) | 7d | 30d | all' },
       limit: { type: 'number', description: `how many rows to return for list actions (default ${TOP}, max 50)` },
+      },
+      additionalProperties: false,
     },
     timeoutMs: 120_000,
     isConcurrencySafe: () => false,

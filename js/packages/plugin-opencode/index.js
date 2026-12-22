@@ -438,15 +438,24 @@ export function apply(ctx, config = {}) {
       + 'OpenCode execute its own tools without interactive prompts (still gated by this DSH tool approval); '
       + 'default false is best for read-only analysis. Returns JSON: ok, status, sessionId, text, tools, steps, '
       + 'usage, errors, stderr. Reuse sessionId or set continueSession=true for a follow-up turn.',
+    // Full JSON Schema: ctx.tools.register does not convert the defineTool
+    // shorthand, and a bare `title:` key collides with the JSON Schema
+    // `title` keyword (must be a string), which providers reject with
+    // INVALID_REQUEST ("Invalid schema for function 'opencode' at /title").
     parameters: {
-      prompt: { type: 'string', required: true, description: 'Self-contained task or question for OpenCode.' },
-      model: { type: 'string', description: 'Optional provider/model, e.g. deepseek/deepseek-chat.' },
-      agent: { type: 'string', description: 'Optional OpenCode agent name (for example build or plan).' },
-      auto: { type: 'boolean', description: 'Allow OpenCode to run its tools without its own prompts. Default false. DSH still asks before this tool runs.' },
-      session: { type: 'string', description: 'Continue a specific OpenCode session id returned by an earlier call.' },
-      continueSession: { type: 'boolean', description: 'Continue the most recent OpenCode session (ignored when session is set).' },
-      title: { type: 'string', description: 'Optional session title for a new OpenCode session.' },
-      files: { type: 'array', items: { type: 'string' }, description: `Optional file paths to attach (max ${MAX_FILES}); relative paths resolve from the current workspace.` },
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Self-contained task or question for OpenCode.' },
+        model: { type: 'string', description: 'Optional provider/model, e.g. deepseek/deepseek-chat.' },
+        agent: { type: 'string', description: 'Optional OpenCode agent name (for example build or plan).' },
+        auto: { type: 'boolean', description: 'Allow OpenCode to run its tools without its own prompts. Default false. DSH still asks before this tool runs.' },
+        session: { type: 'string', description: 'Continue a specific OpenCode session id returned by an earlier call.' },
+        continueSession: { type: 'boolean', description: 'Continue the most recent OpenCode session (ignored when session is set).' },
+        title: { type: 'string', description: 'Optional session title for a new OpenCode session.' },
+        files: { type: 'array', items: { type: 'string' }, description: `Optional file paths to attach (max ${MAX_FILES}); relative paths resolve from the current workspace.` },
+      },
+      required: ['prompt'],
+      additionalProperties: false,
     },
     timeoutMs,
     isConcurrencySafe: () => false,
@@ -506,7 +515,7 @@ export function apply(ctx, config = {}) {
     description: 'Read-only status of the OpenCode integration bundled in this APK: whether the native loader and '
       + 'payload are present, the pinned version, and which config file will be used. Does not launch OpenCode, '
       + 'does not read API keys.',
-    parameters: {},
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
     timeoutMs: 10_000,
     isConcurrencySafe: () => true,
     output: textOutput(),
