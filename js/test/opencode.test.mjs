@@ -159,8 +159,13 @@ test('plugin registers opencode and opencode_status; opencode is shell-category 
     assert.deepEqual(tools.map(tool => tool.name).sort(), ['opencode', 'opencode_status'])
     const run = tools.find(tool => tool.name === 'opencode')
     const status = tools.find(tool => tool.name === 'opencode_status')
-    assert.equal(run.parameters.prompt.required, true)
-    assert.equal(run.parameters.auto.type, 'boolean')
+    // Full JSON Schema: bare shorthand made `title` collide with the
+    // JSON Schema title keyword and providers rejected the request.
+    assert.equal(run.parameters.type, 'object')
+    assert.deepEqual(run.parameters.required, ['prompt'])
+    assert.equal(run.parameters.properties.prompt.type, 'string')
+    assert.equal(run.parameters.properties.auto.type, 'boolean')
+    assert.equal(run.parameters.properties.title.type, 'string')
     assert.equal(categoryOf('opencode'), 'shell')
     assert.equal(status.isConcurrencySafe(), true)
     assert.equal(run.isConcurrencySafe(), false)
