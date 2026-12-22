@@ -38,8 +38,8 @@ object EngineRuntimeEnv {
      */
     const val CHILD_HEAP_OPTION = "--max-old-space-size=768"
 
-    /** Engine heap cap: Node on Android defaults to ~768MB old space (`Reached heap limit` on long sessions / many plugins). */
-    const val ENGINE_HEAP_OPTION = "--max-old-space-size=1536"
+    /** Engine heap cap 10GB (user device 16GB RAM): long MMD/animation sessions restore >1.6GB live heap and OOM at 1536. Risk: GC pauses and Android LMK pressure; child processes stay capped at 768. Paired with batched tool registration and tool-result truncation so the live set itself shrinks. */
+    const val ENGINE_HEAP_OPTION = "--max-old-space-size=10240"
 
     /** argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02). */
     val NODE_ARGV = listOf("--expose-internals")
