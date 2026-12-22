@@ -30,6 +30,15 @@ export const DEFAULT_TIMEOUT_MS = 300_000
 export const UNLOCK_TIMEOUT_MS = 900_000
 const BRIDGE_GRACE_MS = 10_000
 const TOOL_GRACE_MS = 15_000
+// Context guard: one huge tool result (MMD/animation dumps, file reads) must not flood
+// the model context or the restored session heap. Keep head+tail, note the omission.
+export const MAX_TEXT_BLOCK_CHARS = 32_768
+export function truncateTextBlock(text) {
+  if (text.length <= MAX_TEXT_BLOCK_CHARS) return text
+  const head = Math.floor(MAX_TEXT_BLOCK_CHARS * 0.75)
+  const tail = MAX_TEXT_BLOCK_CHARS - head
+  return `${text.slice(0, head)}\n[... truncated ${text.length - MAX_TEXT_BLOCK_CHARS} chars of tool output to protect context/memory; re-read a narrower range if needed ...]\n${text.slice(-tail)}`
+}
 
 // Policy footer of every device tool description. Kept short: it is repeated in each loaded
 // definition; plugin-guard's phone section explains it once.
@@ -112,7 +121,7 @@ async function toDshContent(ctx, exec, content) {
   let imageCapable
   for (const block of Array.isArray(content) ? content : []) {
     if (block?.type === 'text' && typeof block.text === 'string') {
-      out.push({ type: 'text', text: block.text })
+      out.push({ type: 'text', text: truncateTextBlock(block.text) })
     } else if (block?.type === 'image' && typeof block.data === 'string') {
       const mediaType = String(block.mimeType ?? '').toLowerCase()
       const bytes = Buffer.from(block.data, 'base64')
@@ -225,7 +234,7 @@ export function apply(ctx, config = {}) {
     registered.clear()
   }
 
-  const applyList = descriptors => {
+  const applyList = async descriptors => {
     const next = new Map()
     for (const raw of Array.isArray(descriptors) ? descriptors : []) {
       const d = normalizeDescriptor(raw)
@@ -242,7 +251,11 @@ export function apply(ctx, config = {}) {
       }
     }
     let added = 0
+    let sinceYield = 0
     for (const [toolName, d] of next) {
+      // Batched registration: yield every 25 tools so startup GC can reclaim
+      // descriptor clones instead of spiking the heap in one synchronous burst.
+      if (++sinceYield >= 25) { sinceYield = 0; await new Promise(r => setImmediate(r)) }
       if (registered.has(toolName)) continue
       if (ctx.tools.get?.(toolName) !== undefined) {
         log(ctx, 'warn', `capability ${toolName} collides with an existing dsh tool; skipped`)
@@ -271,7 +284,7 @@ export function apply(ctx, config = {}) {
         try {
           const result = await peer.request('capability/list', {}, { timeoutMs: LIST_TIMEOUT_MS })
           if (disposed) return
-          applyList(result?.tools)
+          await applyList(result?.tools)
           attempt = 0
         } catch (error) {
           if (disposed || peer.closed) return
